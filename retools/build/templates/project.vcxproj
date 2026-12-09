@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rt vsproj: the program from its MASM export, C++ replacing functions. Asm: the export alone (the original's bytes);
+     Release: with src/*.cpp. Settings that come from the database: gen/@DRIVER@.props -->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Asm|Win32"><Configuration>Asm</Configuration><Platform>Win32</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32"><Configuration>Release</Configuration><Platform>Win32</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Unproven|Win32"><Configuration>Unproven</Configuration><Platform>Win32</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{guid}</ProjectGuid>
+    <RootNamespace>{name}</RootNamespace>
+    <Keyword>Win32Proj</Keyword>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <VCToolsVersion>14.51.36231</VCToolsVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>NotSet</CharacterSet>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+    <UseDebugLibraries>false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
+  </ImportGroup>
+  <Import Project="gen\@DRIVER@.props" />
+  <PropertyGroup>
+    <OutDir>$(ProjectDir)build\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir)build\$(Configuration)\obj\</IntDir>
+    <TargetName>{name}</TargetName>
+    <LinkIncremental>false</LinkIncremental>
+    <GenerateManifest>false</GenerateManifest>
+    <!-- a cl per file at once: /MP groups only files of the same options, and a file's own defines make most apart;
+         the limit (every CPU) held across MSBuilds, so that both configurations can build at once -->
+    <UseMultiToolTask>true</UseMultiToolTask>
+    <EnforceProcessCountAcrossBuilds>true</EnforceProcessCountAcrossBuilds>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <MASM>
+      <!-- replace.inc is the configuration's (@DRIVER@.py prebuild): in its IntDir, the configurations do not rebuild each other -->
+      <IncludePaths>$(IntDir.TrimEnd('\'));$(ProjectDir)gen\asm</IncludePaths>
+      <UseSafeExceptionHandlers>false</UseSafeExceptionHandlers>
+      <NoLogo>true</NoLogo>
+    </MASM>
+    <ClCompile>
+      <!-- no CRT of its own: the program's (memset, _ftol2, __allmul ... through /ALTERNATENAME); x87 like the game;
+           nothing that needs a runtime: no exceptions, RTTI, security cookie, stack probes, thread-safe statics
+           (a file of a function with a C++ EH frame, gen/framed.txt: with its frame, the game's handler) -->
+      <AdditionalIncludeDirectories>$(ProjectDir)gen;$(ProjectDir)include;$(ProjectDir)src\lib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <!-- the options equiv_source.FLAGS proves with (tests/unit_test.py ProjectFlags): /O2 is /Oy on x86 -
+           MSBuild passes /Oy- unless told, and the objects built then were not the ones proven; no /MD (cl's
+           default /MT, as FLAGS), _HAS_EXCEPTIONS=0 -->
+      <Optimization>MaxSpeed</Optimization>
+      <OmitFramePointers>true</OmitFramePointers>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <PreprocessorDefinitions>_HAS_EXCEPTIONS=0;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <BufferSecurityCheck>false</BufferSecurityCheck>
+      <SDLCheck>false</SDLCheck>
+      <ControlFlowGuard>false</ControlFlowGuard>
+      <ExceptionHandling>false</ExceptionHandling>
+      <RuntimeTypeInfo>false</RuntimeTypeInfo>
+      <OmitDefaultLibName>true</OmitDefaultLibName>
+      <EnableEnhancedInstructionSet>NoExtensions</EnableEnhancedInstructionSet>
+      <FloatingPointModel>Precise</FloatingPointModel>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <SupportJustMyCode>false</SupportJustMyCode>
+      <DebugInformationFormat>None</DebugInformationFormat>
+      <WarningLevel>Level3</WarningLevel>
+      <!-- msbuild /p:@PREFIX@Listings=true: the listing of each source (its locals' frame offsets and sizes) next to its
+           object, for extent_check.py (which makes its own with no build too, by its compile option) -->
+      <AssemblerOutput Condition="'$(@PREFIX@Listings)'=='true'">AssemblyAndSourceCode</AssemblerOutput>
+      <AssemblerListingLocation Condition="'$(@PREFIX@Listings)'=='true'">$(IntDir)</AssemblerListingLocation>
+      <AdditionalOptions>/Zc:threadSafeInit- /bigobj %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <EntryPointSymbol>start</EntryPointSymbol>
+      <IgnoreAllDefaultLibraries>true</IgnoreAllDefaultLibraries>
+      <AdditionalDependencies></AdditionalDependencies>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
+      <RandomizedBaseAddress>false</RandomizedBaseAddress>
+      <FixedBaseAddress>true</FixedBaseAddress>
+      <BaseAddress>$(@PREFIX@ImageBase)</BaseAddress>
+      <ImageHasSafeExceptionHandlers>false</ImageHasSafeExceptionHandlers>
+      <EnableCOMDATFolding>false</EnableCOMDATFolding>
+      <AdditionalOptions>$(@PREFIX@LinkOptions) %(AdditionalOptions)</AdditionalOptions>
+      <!-- the aliases of the C++ side's address-named symbols: linker directives the step after compiling writes -->
+      <AdditionalDependencies>$(IntDir)@prefix@alias.obj</AdditionalDependencies>
+    </Link>
+    <PreBuildEvent>
+      <Command>"$(@PREFIX@Python)" "$(ProjectDir)tools\@DRIVER@.py" prebuild "$(MSBuildProjectDirectory)" $(Configuration) "$(IntDir.TrimEnd('\'))"</Command>
+      <Message>@PREFIX@_REPLACE lines of src -&gt; replace.inc</Message>
+    </PreBuildEvent>
+    <PostBuildEvent>
+      <Command>"$(@PREFIX@Python)" "$(ProjectDir)tools\@DRIVER@.py" postlink "$(MSBuildProjectDirectory)" "$(TargetPath)" "$(@PREFIX@GameDir.TrimEnd('\'))"</Command>
+      <Message>the original's loader fields, section names, the check against the original</Message>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <MASM Include="gen\asm\program.asm" />
+  </ItemGroup>
+  <!-- every source in every configuration (Solution Explorer shows the active one's items), built in Release only -->
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Asm'">
+    <ClCompile>
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <!-- rt vsproj: sources begin (the files of src/, listed again by every run of rt vsproj) -->
+  <ItemGroup>
+  </ItemGroup>
+  <!-- rt vsproj: sources end -->
+  <ItemGroup>
+    <ClInclude Include="include\*.h" />
+    <ClInclude Include="gen\$(@PREFIX@Header)" />
+    <None Include="README.md" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
+  </ImportGroup>
+  <!-- the C++ objects' sections out of the program's: after compiling, before linking -->
+  <Target Name="@PREFIX@MoveCppSections" AfterTargets="ClCompile" BeforeTargets="Link" Condition="'$(Configuration)'!='Asm' and '@(ClCompile)'!=''">
+    <!-- the objects in a file: hundreds of them overrun a command line -->
+    <WriteLinesToFile File="$(IntDir)@prefix@cpp_objs.txt" Lines="@(ClCompile->'$(IntDir)%(Filename).obj')" Overwrite="true" />
+    <Exec Command="&quot;$(@PREFIX@Python)&quot; &quot;$(ProjectDir)tools\@DRIVER@.py&quot; coffren &quot;$(MSBuildProjectDirectory)&quot; &quot;$(IntDir)@prefix@alias.obj&quot; &quot;@$(IntDir)@prefix@cpp_objs.txt&quot;" />
+  </Target>
+</Project>

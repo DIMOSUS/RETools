@@ -1,0 +1,10 @@
+tools/
+projects/
+.venv/
+.current
+__pycache__/
+*.tmp
+netkit/bin/
+netkit/obj/
+.mcp.json
+cache/

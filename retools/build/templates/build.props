@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- written by rt vsproj from the database: do not edit, run it again -->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <@PREFIX@ImageBase>{base}</@PREFIX@ImageBase>
+    <@PREFIX@LinkOptions>{link}</@PREFIX@LinkOptions>
+    <@PREFIX@Original>{original}</@PREFIX@Original>
+    <@PREFIX@Header>{header}</@PREFIX@Header>
+    <@PREFIX@Python Condition="'$(@PREFIX@Python)'==''">{python}</@PREFIX@Python>
+    <!-- the built exe is copied here as <original>_vs.exe after each build; empty: not copied -->
+    <@PREFIX@GameDir Condition="'$(@PREFIX@GameDir)'==''">{gamedir}</@PREFIX@GameDir>
+  </PropertyGroup>
+</Project>

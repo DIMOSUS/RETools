@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- written by rt vsproj on every run: the files listed one by one (VS applies wildcards here unreliably) -->
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+@FOLDERS@  </ItemGroup>
+  <ItemGroup>
+@SOURCES@  </ItemGroup>
+  <ItemGroup>
+@HEADERS@  </ItemGroup>
+  <ItemGroup>
+    <MASM Include="gen\asm\program.asm"><Filter>gen</Filter></MASM>
+    <None Include="README.md" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,132 @@
+"""The layout of a PE image (PeLayout): its headers' fields, data directories and section table, read once and the
+same for every reader. Only the layout - what a reader makes of it is its own view and stays with it: the file's
+bytes, the loader's (a section cut at its virtual size, zero-filled past its raw data), the IAT bound to an
+emulator's stubs, which data a checker may fold as constant.
+
+Standard library only; nothing here knows of rt, Ghidra, Unicorn, Z3 or Visual Studio."""
+import struct
+from dataclasses import dataclass
+
+PE32, PE32_PLUS = 0x10B, 0x20B
+DIR_IMPORT, DIR_BASERELOC, DIR_IAT = 1, 5, 12
+HIGHLOW, ABSOLUTE = 3, 0
+
+
+class PeError(ValueError):
+    """the image ends before a header or the section table does"""
+
+
+@dataclass(frozen=True)
+class Section:
+    raw_name: bytes  # the 8 bytes of the table, NULs stripped
+    rva: int
+    vsize: int  # VirtualSize
+    raw_offset: int  # PointerToRawData
+    raw_size: int  # SizeOfRawData
+    chars: int
+
+    def name(self, encoding="latin-1", errors="strict"):
+        return self.raw_name.decode(encoding, errors)
+
+    @property
+    def extent(self):
+        """max(virtual size, raw size): how far the readers that take the file's padding read"""
+        return max(self.vsize, self.raw_size)
+
+    def file_bytes(self, data):
+        """the raw data as in the file"""
+        return data[self.raw_offset:self.raw_offset + self.raw_size]
+
+    def loaded(self, data):
+        """as the loader maps it: the raw data up to the virtual size, zeros past it"""
+        raw = data[self.raw_offset:self.raw_offset + min(self.raw_size, self.vsize)] if self.raw_offset else b""
+        return raw + bytes(self.vsize - len(raw))
+
+
+@dataclass(frozen=True)
+class PeLayout:
+    pe_offset: int  # e_lfanew: the "PE\0\0" signature's offset
+    has_mz: bool
+    has_pe_signature: bool
+    machine: int
+    magic: int  # the optional header's: PE32 or PE32_PLUS
+    entry_rva: int
+    image_base: int
+    section_alignment: int
+    file_alignment: int
+    size_of_image: int
+    size_of_headers: int
+    directories: tuple  # 16 (rva, size), as the PE32 optional header holds them
+    sections: tuple
+
+    @property
+    def optional_offset(self):
+        return self.pe_offset + 24
+
+    @property
+    def is_pe32(self):
+        return self.has_mz and self.has_pe_signature and self.magic == PE32
+
+    def directory(self, k):
+        return self.directories[k]
+
+    def section_at_rva(self, rva, n=1):
+        """the section whose loaded bytes hold [rva, rva + n), else None"""
+        for s in self.sections:
+            if s.rva <= rva and rva + n <= s.rva + s.vsize:
+                return s
+        return None
+
+    def read_loaded(self, data, rva, n):
+        """n bytes at rva as the loader maps the sections (headers aside)"""
+        s = self.section_at_rva(rva, n)
+        if s is None:
+            raise ValueError(f"RVA {rva:#x} outside the sections")
+        return s.loaded(data)[rva - s.rva:rva - s.rva + n]
+
+
+def parse(data):
+    """PeLayout of an image's bytes; PeError when it ends inside its headers or section table. It does not judge
+    the image (a reader checks has_mz, has_pe_signature, magic as it needs)"""
+    try:
+        pe = struct.unpack_from("<I", data, 0x3C)[0]
+        machine, nsec = struct.unpack_from("<HH", data, pe + 4)
+        opt_size = struct.unpack_from("<H", data, pe + 20)[0]
+        opt = pe + 24
+        magic, = struct.unpack_from("<H", data, opt)
+        entry, = struct.unpack_from("<I", data, opt + 16)
+        base, salign, falign = struct.unpack_from("<III", data, opt + 28)
+        size_of_image, size_of_headers = struct.unpack_from("<II", data, opt + 56)
+        dirs = tuple(struct.unpack_from("<II", data, opt + 96 + 8 * k) for k in range(16))
+        so = opt + opt_size
+        secs = []
+        for i in range(nsec):
+            h = so + 40 * i
+            vs, va, rs, ro = struct.unpack_from("<IIII", data, h + 8)
+            ch, = struct.unpack_from("<I", data, h + 36)
+            secs.append(Section(bytes(data[h:h + 8]).rstrip(b"\0"), va, vs, ro, rs, ch))
+    except struct.error as e:
+        raise PeError(f"the image ends inside its headers: {e}") from e
+    return PeLayout(pe, data[:2] == b"MZ", data[pe:pe + 4] == b"PE\0\0", machine, magic, entry, base, salign,
+                    falign, size_of_image, size_of_headers, dirs, tuple(secs))
+
+
+def base_relocation_fields(layout, data):
+    """the VAs of the fields the base relocations fix (HIGHLOW only; ABSOLUTE entries pad); another type: ValueError"""
+    rva, size = layout.directory(DIR_BASERELOC)
+    fields = set()
+    if not rva:
+        return fields
+    blob, o = layout.read_loaded(data, rva, size), 0
+    while o + 8 <= len(blob):
+        page, n = struct.unpack_from("<II", blob, o)
+        if n < 8:
+            break
+        for k in range(8, n, 2):
+            e = struct.unpack_from("<H", blob, o + k)[0]
+            if e >> 12 == HIGHLOW:
+                fields.add(layout.image_base + page + (e & 0xFFF))
+            elif e >> 12 != ABSOLUTE:
+                raise ValueError(f"base relocation type {e >> 12} not supported")
+        o += n
+    return fields

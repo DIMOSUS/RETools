@@ -1,0 +1,3 @@
+#!/bin/sh
+# rt for Git Bash / sh (rt.cmd is for cmd and PowerShell: cmd re-parses | < > in arguments)
+exec "$(dirname "$0")/.venv/Scripts/python.exe" "$(dirname "$0")/rt.py" "$@"
