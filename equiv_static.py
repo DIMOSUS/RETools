@@ -985,6 +985,15 @@ class Euf:
         return str(s.check())
 
 
+DEADLINE = [None]  # time.time() past which the check in progress gives up (check's budget_s), None: no limit
+
+
+def tick():
+    """raises OutOfScope once the check's wall-clock budget is spent (check(..., budget_s))"""
+    if DEADLINE[0] is not None and time.time() > DEADLINE[0]:
+        raise OutOfScope("the check's time budget is spent (budget_s)")
+
+
 class Solver:
     """Z3 with a time limit per query; answers True / False / None (unknown)"""
 
@@ -1003,6 +1012,7 @@ class Solver:
         s.set("timeout", min(ms, self.timeout) if ms else self.timeout)
         for f in facts:
             s.add(f)
+        tick()
         t0 = time.time()
         r = s.check()
         self.queries += 1
@@ -3384,6 +3394,7 @@ class Exec:
 
     # ------------------------------------------------------------ one instruction: [(successor, condition, state)]
     def step(self, node, S, ins=None, U=None):
+        tick()
         """_step, with the place of a stack access out of the frame added to its refusal: the side and the
         instruction (the message's start stays what selectors and records match)"""
         try:
@@ -3848,6 +3859,7 @@ class Scanner(Exec):
         return self.level - self.at_call if self.level is not None and self.at_call is not None else None
 
     def step(self, node, S, ins=None, U=None):
+        tick()
         if ins is None:
             try:
                 self.at_call = self.frame_key(reg(S, "ESP"))
@@ -5573,10 +5585,17 @@ def replacement_entry(imgB, addr):
 STACK_SCOPE = re.compile(r"stack (address|buffer|object|pointer)|stored to memory")
 
 
-def check(prog, imgB, addr, timeout_ms=10000, limit=400, floats=None):
+def check(prog, imgB, addr, timeout_ms=10000, limit=400, floats=None, budget_s=None):
     """{"verdict": proven | proven-float | not proven | out of scope, "why", "diff", ...} for the function at addr.
     floats None: exactly, and where that is not proven and the function computes with floating point, again by
-    formula (FLOAT_MODE) - "proven-float": the same operations on the same values, rounding apart; True/False: one way"""
+    formula (FLOAT_MODE) - "proven-float": the same operations on the same values, rounding apart; True/False: one way.
+    budget_s: the wall-clock seconds the whole check may take; past it the attempt running ends out of scope"""
+    if budget_s is not None:
+        DEADLINE[0] = time.time() + budget_s
+        try:
+            return check(prog, imgB, addr, timeout_ms, limit, floats)
+        finally:
+            DEADLINE[0] = None
     if floats is None:
         r = check(prog, imgB, addr, timeout_ms, limit, floats=False)
         if r.get("float_ops") and not r.get("no_difference") and (

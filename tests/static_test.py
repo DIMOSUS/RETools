@@ -2356,5 +2356,32 @@ class SolutionSection(unittest.TestCase):
         self.assertEqual(self.image([text, rsrc, placed]).solution(), placed)  # with_code
 
 
+class Budget(unittest.TestCase):
+    """check(..., budget_s): a check past its wall-clock budget ends out of scope, and the budget ends with it"""
+
+    def test_tick(self):
+        import time
+        es.DEADLINE[0] = None
+        es.tick()  # no budget: never
+        es.DEADLINE[0] = time.time() - 1
+        try:
+            with self.assertRaises(es.OutOfScope):
+                es.tick()
+        finally:
+            es.DEADLINE[0] = None
+
+    def test_the_budget_is_cleared_after_the_check(self):
+        import time
+        seen = []
+        real = es.one_check_finer
+        es.one_check_finer = lambda *a, **k: seen.append(es.DEADLINE[0]) or {"verdict": "proven"}
+        try:
+            self.assertEqual(es.check(None, None, 0x401000, floats=False, budget_s=5)["verdict"], "proven")
+        finally:
+            es.one_check_finer = real
+        self.assertTrue(seen and seen[0] > time.time())
+        self.assertIsNone(es.DEADLINE[0])
+
+
 if __name__ == "__main__":
     unittest.main()

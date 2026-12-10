@@ -188,7 +188,7 @@ CORE = {
     "equiv_contract.Contracts.zero_flow": (("contract_field",),
         "1647408fabff2cee1499b4f3e2210a6249bd64a34cfe026bbed420493e75b08d"),
     "equiv_static.check": (("reg_lanes",),
-                           "1a3a6e19bce97ca5c1868360ec94eb13c69b4e794a710b7b8e5380b2d28df4c2"),
+                           "f83acb5c529dba27dbd607cd7722562a511353e999bdf3fa8e170f2381f191ac"),
 }
 
 
