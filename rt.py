@@ -29,6 +29,8 @@
                                        register-convention adapters (x86); functions as
                                        `Name_addr` / `using Name_fn = ret (conv *)(args)` (named ones; --funcs "" none)
     rt match <addr> <file.cpp> [--cl DIR] [--flags F] [--json]   does the C++ compile to the function byte for byte
+    rt libmatch <lib|obj> [--exe P] [--member RE] [--min-bytes N] [--json F] [--apply [--create]]   the functions that
+                                       are a static library's, byte for byte with consistent relocations (libmatch.py)
                                        (the tool's verdict, logged to match/runs.jsonl; rt_match.py)
                        [--ltcg [--link DIR] [--defs F]... [--stubs F]...]   cl /GL + link /LTCG with the callees'
                                        bodies and globals as context (an LTCG object of the program)
@@ -1533,6 +1535,11 @@ def main(argv=None):
     s.add_argument("--shift", type=int, default=0, help="build with 16 bytes before N functions spread over the code "
                    "(the room before the next section): every reference to code must follow")
     s.add_argument("--no-comments", action="store_true", help="no listing line per code unit")
+    s = sub.add_parser("libmatch", help="the program's functions a static library's objects give byte for byte (libmatch.py)")
+    s.add_argument("lib"); s.add_argument("--exe"); s.add_argument("--member", help="only members whose name matches")
+    s.add_argument("--min-bytes", type=int, default=8, help="fixed bytes a function needs to be searched by itself")
+    s.add_argument("--json"); s.add_argument("--apply", action="store_true", help="name the matched functions")
+    s.add_argument("--create", action="store_true", help="with --apply: also make a function where none is")
     s = sub.add_parser("match", help="does a C++ source compile to the function byte for byte (rt_match.py)")
     s.add_argument("at"); s.add_argument("file")
     s.add_argument("--cl", help='folder of the cl.exe to use ("modern": the current Visual Studio\'s)')
@@ -1989,6 +1996,9 @@ def run(a):
                 return icalls_cli(cfg, b, a)
             elif c == "asm":
                 return asm_cli(cfg, b, a)
+            elif c == "libmatch":  # libmatch.py
+                import libmatch
+                return libmatch.libmatch_cli(cfg, b, a, sys.modules[__name__])
             elif c == "match":  # rt_match.py
                 import rt_match
                 return rt_match.match_cli(cfg, b, a, sys.modules[__name__])

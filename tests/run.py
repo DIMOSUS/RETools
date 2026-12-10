@@ -51,6 +51,7 @@ class Suite:
 SUITES = [
     Suite("unit", "unit_test.py", ("core",)),
     Suite("naming", "naming_test.py", ("core",)),
+    Suite("libmatch", "libmatch_test.py", ("msvc",), ("msvc",)),
     Suite("match", "match_test.py", ("core",)),
     Suite("git_lock", "git_lock_test.py", ("core",), ("git",)),
     Suite("decomp_diff", "decomp_diff_test.py", ("core",)),
