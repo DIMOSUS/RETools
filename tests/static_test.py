@@ -367,6 +367,26 @@ class Frames(unittest.TestCase):
         self.assertTrue(ex.fs0_other)  # and then no unlink of this side is dropped
         self.assertTrue(equiv_rules.RULESET["seh_unlink"].selects(
             {"why": "memory at the return differs (from (A ENTRY, B ENTRY))", "diff": ["M0 ; [in.FS_OFFSET]=[in.FS_OFFSET]4"]}))
+        self.assertIsNone(ex.fs0_why)  # no FuncInfo read: no try blocks to name
+
+    def test_an_unlink_kept_for_try_blocks_says_so(self):
+        """the unlink of a record whose FuncInfo has try blocks stays compared (a catch one side has): the side says
+        why, for check_exits' message - the memory's first difference alone pointed at a store both sides make
+        (a release ending in count = 0, three functions of a real program)"""
+        for tries, why in ((1, True), (0, False)):
+            ex = es.Exec(self.Side())
+            ex.seh_try_blocks = lambda S, n=tries: n
+            S = es.State("A")
+            prev = ex.mem_read(S, es.fs0(), 4)
+            rec = es.add(es.esp0(), es.const(32, -0xc))
+            ex.mem_write(S, rec, prev)
+            ex.mem_write(S, es.fs0(), rec)
+            S.mem = es.msym("M1")
+            ex.mem_write(S, es.fs0(), ex.mem_read(S, rec, 4))
+            self.assertEqual(ex.fs0_other, why)
+            self.assertEqual(ex.fs0_why is not None, why)
+            if why:
+                self.assertIn("1 try block", ex.fs0_why)
 
     def test_a_variadic_call_takes_the_words_its_caller_removes(self):
         p = es.Proto("int __cdecl Printf(char *fmt, ...)")

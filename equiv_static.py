@@ -2598,6 +2598,7 @@ class Exec:
         # object over one of them goes to no callee (escape)
         self._lit_slots = set()
         self.fs0_other = False  # a store to FS:[0] of something else than a record of the frame or a read of FS:[0]
+        self.fs0_why = None  # why, when it is the unlink of a record whose function has try blocks (check_exits)
 
     def literal(self, off, size):
         """off as B's code means it: a word of B's own string literal is the literal's base symbol plus its offset
@@ -3166,6 +3167,11 @@ class Exec:
             S.seh = None
             if not equiv_rules.seh_unlink(addr, t, fs0(), tries):
                 self.fs0_other = True
+                if tries and equiv_rules.seh_unlink(addr, t, fs0()):
+                    # the unlink itself is in order: what keeps FS:[0] compared is the frame's try blocks - a catch
+                    # this side has and the other may not (the memory's first difference alone would not say so)
+                    self.fs0_why = (f"{getattr(self.side, 'name', 'a side')}'s SEH frame has {tries} try block(s) (a catch); "
+                                    "its unlink at the return is compared, not dropped")
         elif t.esp:
             if ASSUME[0] and t.bits == 32:  # the address goes on to whatever reads that memory
                 for leaf in stack_leaves(t):
@@ -5447,8 +5453,10 @@ def check_values(prod, protoA, solver, contract=None):
             ma, mb = drop_garbage(ma, mb)
             ok = same(ma, mb)
             if ok is not True and not garbage_free(solver, c, ma, mb):
+                seh = [prod.ex[s].fs0_why for s in ("A", "B") if prod.ex[s].fs0_why]
                 raise NotProven(f"memory at the {'return' if kind == 'EXIT' else 'no-return call'} differs (from "
-                                f"{where})" + ("" if ok is False else " (Z3: unknown)"), first_diff(sa.mem, sb.mem))
+                                f"{where})" + ("" if ok is False else " (Z3: unknown)") +
+                                "".join(f"; {w}" for w in seh), first_diff(sa.mem, sb.mem))
 
 
 def attempts(cA, cB, A, B, proto, solver, limit, res, budget=40, contract=None):
