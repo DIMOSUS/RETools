@@ -369,6 +369,16 @@ class Frames(unittest.TestCase):
             {"why": "memory at the return differs (from (A ENTRY, B ENTRY))", "diff": ["M0 ; [in.FS_OFFSET]=[in.FS_OFFSET]4"]}))
         self.assertIsNone(ex.fs0_why)  # no FuncInfo read: no try blocks to name
 
+    def test_a_decorated_stdcall_import_states_its_words(self):
+        """an import the database has no external of (a DLL Ghidra did not load: binkw32) is still called through its
+        IAT word named PTR__BinkOpen@8_<slot>: the decoration is the __stdcall ABI's own count of argument bytes"""
+        p = es.stdcall_decorated("_BinkCopyToBuffer@28")
+        self.assertEqual((len(p.args), p.purge, p.import_name), (7, 28, "BinkCopyToBuffer"))
+        self.assertEqual(es.stdcall_decorated("_BinkClose@4").purge, 4)
+        self.assertEqual(es.stdcall_decorated("_BinkNoArgs@0").purge, 0)
+        for name in ("sprintf", "_odd@3", "BinkOpen@8", "?f@@YAXH@Z"):
+            self.assertIsNone(es.stdcall_decorated(name), name)
+
     def test_an_unlink_kept_for_try_blocks_says_so(self):
         """the unlink of a record whose FuncInfo has try blocks stays compared (a catch one side has): the side says
         why, for check_exits' message - the memory's first difference alone pointed at a store both sides make

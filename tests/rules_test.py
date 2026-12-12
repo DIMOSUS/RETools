@@ -107,7 +107,7 @@ CORE = {
     "equiv_static.import_param_names": (("import_buffers",),
                                         "eb1fe3e17ec2f750d9f5af945539ad935fbdec50c57e533e69dd409ac90eaefb"),
     "equiv_static.Protos.of_import": (("import_buffers",),
-                                      "2a72be15c0c1e895ba68144aaca7bf90a68cd51d47fe5c234d9e13564e808c16"),
+                                      "b1a77f848b3c6a84c5029b72e3734e9470b626bc31675323c36b5883e21377fd"),
     "equiv_static.same_objects": (("merged_objects",), "96665df82fd3b5ecae937f2ba9a75b0a75b03871b0c5545d0a54d37a3444c1e7"),
     "equiv_static.target_shapes": (("icall_shape",), "ff53410b36ab45d8a7bc654b5643005d705479795e9bb6dc1cc0c8745110d5e1"),
     "equiv_static.check_traps": (("trap_any",), "b58c2ac6bc5ddafbd69aaaf600e7c3cf8f4a521cfc78cdfb62b901c1fb797e5f"),

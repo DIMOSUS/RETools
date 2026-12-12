@@ -1753,6 +1753,20 @@ def import_param_names(text, parsed=None):
     return [n if re.fullmatch(r"[A-Za-z_]\w*", n) and words.count(n) == 1 else "" for n in words]
 
 
+def stdcall_decorated(name):
+    """the prototype an import's decorated __stdcall name states - _BinkOpen@8: two argument words, the callee taking
+    them off - for a DLL the database has no externals of (its words only: int each, the result EAX); None when the
+    name is not of that form"""
+    m = re.fullmatch(r"_([A-Za-z_]\w*)@(\d+)", name)
+    if m is None or int(m.group(2)) % 4:
+        return None
+    args = ", ".join(f"int a{i}" for i in range(int(m.group(2)) // 4))
+    p = Proto(f"int __stdcall {m.group(1)}({args or 'void'})")
+    p.import_name = m.group(1)
+    p.import_params = [f"a{i}" for i in range(int(m.group(2)) // 4)]
+    return p
+
+
 class Protos:
     """prototypes by entry: the journal's last one (names_signatures.csv); the bridge's signature for the rest"""
 
@@ -1887,6 +1901,8 @@ class Protos:
                 if p is not None:  # its name and its parameters' names as the DLL's prototype has them (the words
                     p.import_name = m.group(1)  # of _import_words are a0, a1...): equiv_buffers.csv's rows of it
                     p.import_params = import_param_names(got[0], p.arg_names if parsed else None)
+            elif m and int(m.group(2), 16) == slot:
+                p = stdcall_decorated(m.group(1))
             self.cache[key] = p
         return self.cache[key]
 
