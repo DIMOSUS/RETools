@@ -266,6 +266,39 @@ class Frames(unittest.TestCase):
         other = es.load(es.msym("p1.mem"), out, 4)  # a word read in a loop may be anything: no such claim
         self.assertEqual(es.load(es.mstore(m, other, w), obj, 4).op, "load")
 
+    def test_an_out_parameter_is_lent_to_the_call_and_what_it_held_still_counts(self):
+        """out_params: the original passes a dead argument slot (its bytes the entry's), the replacement a local it
+        zeroed - the call is the same call; a read of the object afterwards still tells them apart"""
+        side = self.Side()
+        side.name, side.ftol = "A", set()
+        side.protos.outs = {0x405000: {"pOut": 4}}
+        side.contracts.hidden_inputs = staticmethod(lambda t: set())
+        p = es.Proto("long __stdcall F(int * pOut)")
+
+        def run(slot, before):
+            ex = es.Exec(side)
+            S = es.State("A")
+            if before is not None:
+                ex.mem_write(S, es.add(es.esp0(), es.const(32, slot)), before)
+            esp = es.add(es.esp0(), es.const(32, -0x20))
+            es.set_reg(S, "ESP", esp)
+            ex.mem_write(S, es.add(esp, es.const(32, 4)), es.add(es.esp0(), es.const(32, slot)))
+            ex.call(S, 0x405000, p, True)
+            return S, ex.mem_read(S, es.add(es.esp0(), es.const(32, slot)), 4)
+
+        a, va = run(4, None)  # the slot of the first argument, as the entry left it
+        b, vb = run(-0x10, es.const(32, 0))
+        self.assertIs(a.mem, b.mem)  # the callee is given neither: one call
+        self.assertIs(es.reg(a, "EAX"), es.reg(b, "EAX"))
+        self.assertFalse(a.esc or b.esc)  # the object is the frame's again
+        self.assertIsNot(va, vb)  # a byte the callee did not write is what was there
+        c, vc = run(-0x10, es.sym(32, "arg.4"))
+        self.assertIs(vc, va)  # the same bytes before: the same after
+        side.protos.outs = {}
+        d, _ = run(-0x10, es.sym(32, "arg.4"))
+        e, _ = run(-0x10, es.const(32, 0))
+        self.assertIsNot(d.mem, e.mem)  # without the row the object's bytes go into the call
+
     def test_a_stack_object_holding_a_stack_address_is_not_memory(self):
         ex = es.Exec(self.Side({"Vec3": 12}))
         S = es.State("A")

@@ -1664,6 +1664,8 @@ def fact_value(protos, bridge, key):
             sorted([k, v] for k, v in rows.items())
     if kind == "import_buffer":  # equiv_buffers.csv's rows of an import by its name (import_buffers)
         return sorted([k, v] for k, v in (getattr(protos, "import_buffers", {}).get(x) or {}).items()) or None
+    if kind == "out":  # the parameters equiv_out.csv says the callee (or the call at a site) reads none of the bytes of
+        return sorted([p, n] for p, n in (getattr(protos, "outs", {}).get(x) or {}).items()) or None
     if kind == "cstr":  # the parameters equiv_cstr.csv says the callee only reads a string through, and how much
         return sorted([p, n] for p, n in (getattr(protos, "cstr", {}).get(x) or {}).items()) or None
     if kind == "import":
@@ -1790,6 +1792,14 @@ class Protos:
                         self.buffers.setdefault(int(at, 16), {})[row["pointer"].strip()] = terms
                     else:  # an import by its name: a row per pointer parameter (import_buffers)
                         self.import_buffers.setdefault(at, {})[row["pointer"].strip()] = terms
+        # callee entry or call site -> {pointer parameter: how many bytes the callee does not read of what it is
+        # given there - it may write them} (equiv_out.csv: out_params)
+        self.outs = {}
+        o = res.path("outs")
+        if o.exists():
+            with open(o, encoding="utf-8", newline="") as f:
+                for row in csv.DictReader(ln for ln in f if not ln.startswith("#")):
+                    self.outs.setdefault(int(row["address"], 16), {})[row["pointer"].strip()] = int(row["bytes"], 0)
         # callee -> {parameter it only reads a string through: the parameter giving how many bytes (None: up to its
         # NUL)} (equiv_cstr.csv: literal_pair)
         self.cstr = {}
@@ -1857,6 +1867,7 @@ class Protos:
     def at_callsite(self, site):
         """the prototype the journal gives the call at site, None when it gives none"""
         _noted(self, "site", site)
+        _noted(self, "out", site)
         t = self.callsites.get(site)
         if t is None:
             return None
@@ -1864,6 +1875,10 @@ class Protos:
         if key not in self.cache:
             try:
                 self.cache[key] = self.proto(t)
+                if site in self.outs:  # (its own copy: the call's out_params rows go with it to B's call of the target)
+                    import copy
+                    self.cache[key] = copy.copy(self.cache[key])
+                    self.cache[key].outs = dict(self.outs[site])
             except (ValueError, OutOfScope, KeyError, IndexError) as e:
                 self.cache[key] = OutOfScope(f"the call site 0x{site:08x}'s prototype: {e}")
         if isinstance(self.cache[key], OutOfScope):
@@ -2762,6 +2777,20 @@ class Exec:
                 equiv_rules.used(self.side.protos.log if getattr(self.side.protos, "log", None) is not None else None,
                                  "import_buffers")
         what = f"0x{t:08x}" if t is not None else (p.import_name if getattr(p, "import_name", None) else "a pointer")
+        if t is not None:
+            _noted(self.side.protos, "out", t)
+        outs = (getattr(self.side.protos, "outs", {}).get(t) if t is not None else getattr(p, "outs", None)) or {}
+        n = equiv_rules.out_params(outs, name) if equiv_rules.on("out_params") else None
+        if n is not None:
+            if spec is not None:
+                raise OutOfScope(f"a stack object passed to {what} ({name}): rows of equiv_buffers.csv and equiv_out.csv")
+            top = self.frame_top(key)
+            if key + n > top:
+                raise NotProven(f"a stack object of {n} bytes passed to {what} past its frame (side {self.side.name}: "
+                                f"{top - key} bytes to its top)")
+            equiv_rules.used(getattr(self.side.protos, "log", None), "out_params")
+            tag = (t if t is not None else sig, i)
+            return self.object_at(S, key, n, tag, out=True)
         if spec is not None and name == spec[0]:  # a buffer: the project's equiv_buffers.csv says how many bytes
             size = 1
             for k in spec[1]:
@@ -2851,13 +2880,31 @@ class Exec:
         n = sum(1 for o in S.esc if o[3] == tag)
         return f"stk.{tag[0]:08x}.{tag[1]}.{n}" if isinstance(tag[0], int) else f"stk.{tag[0]}.{tag[1]}.{n}"
 
-    def object_at(self, S, key, size, tag):
+    def object_at(self, S, key, size, tag, out=False):
         """the object (key, size) of the frame into memory, its base. What its words hold that points into the frame
         goes as the address in memory: into itself, into an object escaped, or under ASSUME one escaping now (the
-        callee reaches it through this one)"""
+        callee reaches it through this one). out (out_params): the callee reads none of its bytes and keeps no
+        address of them - they are not given to it; what it holds before is kept aside, and after the call the object
+        is the frame's again (Exec.call: OUTS)"""
         base = sym(32, self.object_name(S, tag))
         if any(key < o[0] + o[1] and o[0] < key + size for o in S.esc):
             raise OutOfScope(f"a stack object at {key:+#x} of {size} bytes overlaps one escaped")
+        if out:
+            before = []
+            for j in range(size):
+                sl = S.slots.pop(key + j, None)
+                if sl is None:
+                    sl = self.F.byte(S, key + j) if key + j >= 4 else None
+                    S.slots.pop(key + j, None)
+                if sl is None:
+                    Frame.UNDEF[0] += 1
+                    sl = (sym(8, f"undef.{S.side}.{Frame.UNDEF[0]}"), 0)
+                if sl[0].esp:
+                    raise OutOfScope(f"a stack object holding a stack address ({show(sl[0])}) passed as out")
+                before.append(ext(sl[0], 8 * sl[1], 8))
+            S.esc = S.esc + ((key, size, base, tag),)
+            OUTS[0].append((key, base, before))
+            return base
         if key >= 4:  # an argument's bytes: the entry's value, in the frame until now only if written
             for j in range(size):
                 if key + j not in S.slots:
@@ -3699,6 +3746,7 @@ class Exec:
             return
         if not pushed:
             pass
+        OUTS[0] = []
         args = []
         for loc, size in p.args:
             if isinstance(loc, tuple):
@@ -3720,6 +3768,11 @@ class Exec:
         key = (S.mem, target) + tuple(args) + tuple(reg(S, r) for r in KEPT + ["FDEPTH"]) + \
             tuple(reg(S, r) for r in self.hidden_inputs(t, p))
         S.mem = mk("mcall", MEM, key, sig)
+        for key0, base, before in OUTS[0]:  # out_params: the object only lent to the call - back in the frame, each
+            for j, b in enumerate(before):    # byte what the call left there or (not written) the one before
+                S.slots[key0 + j] = (uf("out.kept", 8, (load(S.mem, add(base, const(32, j)), 1), b)), 0)
+            S.esc = tuple(o for o in S.esc if o[2] is not base)
+        OUTS[0] = []
         clob = lambda tag, bits: mk("callr", bits, key, (sig, tag))
         for _ in range(p.x87_args):  # (the CRT's _CIpow, _CIacos, _ftol... take their arguments off the x87 stack)
             for i in range(7):
@@ -5124,6 +5177,7 @@ def to_memory(S, obj):
 
 
 RULE_LOG = [None]  # the check's FactLog (check_linked), for a rule used where no Exec is at hand
+OUTS = [[]]  # the out_params objects of the call being made: (base, the bytes each held before) - Exec.call
 
 
 def same_objects(states):

@@ -41,6 +41,8 @@ CATALOG = (
     # a proof is bound to its rows through the facts it read ("cstr", callee): a row added or changed moves only those
     Resource("cstr", "equiv_cstr.csv", PROJECT, None, False,
              "callees that only read a C string through a parameter (equiv_rules.literal_pair)", gen=False),
+    Resource("outs", "equiv_out.csv", PROJECT, None, False,
+             "pointer parameters whose bytes the callee does not read (equiv_rules.out_params)", gen=False),
 )
 BY_ROLE = {r.role: r for r in CATALOG}
 

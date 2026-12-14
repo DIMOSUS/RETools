@@ -735,6 +735,22 @@ def import_buffers(rows, params, i):
     return rows.get(params[i])
 
 
+@rule("out_params", 1,
+      "a stack object passed to a callee (a function's entry, or the call at a site of the original and B's call of "
+      "the same target) as a parameter equiv_out.csv names for it is that many bytes the callee does not read and "
+      "keeps no address of - a claim like a prototype, made from the API's documentation ([out]) or the callee's "
+      "code: the call is not given what the object held; after it the object is the frame's again, each byte a "
+      "function of the byte the call left there and the one held before (the callee may not write it), so what was "
+      "there before still counts wherever it is read afterwards",
+      why_matches(r"differs|extents of stack objects assumed|stack address passed to "))
+def out_params(rows, name):
+    """the bytes the callee does not read through the parameter name (rows: equiv_out.csv's {parameter: bytes} of the
+    callee or the call site), None when no row names it"""
+    if not rows or not name:
+        return None
+    return rows.get(name)
+
+
 FLAGS_IN_WHY = r"\b(CF|PF|AF|ZF|SF|OF)\b"
 
 
