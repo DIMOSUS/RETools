@@ -206,15 +206,38 @@ class EndToEnd(Elsewhere):
             self.only_proven()
 
 
+def imports(tree):
+    """the module names a tree's import statements take"""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            yield from (a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            yield node.module or ""
+            yield from (f"{node.module}.{a.name}" for a in node.names)
+
+
 class Layering(unittest.TestCase):
-    def test_core_imports_the_standard_library_only(self):
+    # retools.wave is no layer but a user of them all (rt wave): its functions may take these, where they need them
+    WAVE = {"capstone", "equiv_mutate", "equiv_source", "equiv_static", "rt_equiv"}
+
+    def files(self):
         for f in (ROOT / "retools").rglob("*.py"):
-            for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
-                names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
-                    [node.module or ""] if isinstance(node, ast.ImportFrom) and node.level == 0 else []
-                for n in names:
-                    top = n.split(".")[0]
-                    self.assertTrue(top in sys.stdlib_module_names or top == "retools", f"{f.name} imports {n}")
+            yield f, ast.parse(f.read_text(encoding="utf-8")), f.parent == ROOT / "retools" / "wave"
+
+    def test_core_imports_the_standard_library_only(self):
+        for f, tree, wave in self.files():
+            for n in imports(tree):
+                top = n.split(".")[0]
+                self.assertTrue(top in sys.stdlib_module_names or top == "retools" or wave and top in self.WAVE,
+                                f"{f.name} imports {n}")
+
+    def test_wave_is_imported_by_no_layer_and_loads_without_its_tools(self):
+        for f, tree, wave in self.files():
+            if not wave:
+                self.assertFalse([n for n in imports(tree) if n.startswith("retools.wave")], f.name)
+                continue
+            at_import = ast.Module([n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))], [])
+            self.assertFalse({n.split(".")[0] for n in imports(at_import)} & self.WAVE, f.name)
 
 
 if __name__ == "__main__":

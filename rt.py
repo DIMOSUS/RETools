@@ -1563,6 +1563,8 @@ def main(argv=None):
     s.add_argument("--sources", nargs="+", help="these .cpp files instead of the solution's src/**/*.cpp")
     s.add_argument("--jobs", type=int, help="compiles at a time (default: the processors)")
     s.add_argument("--json", action="store_true", help="every verdict as a JSON line")
+    s = sub.add_parser("wave", add_help=False, help="rebuilding functions as C++ by waves of agents: packets, checks, "
+                       "admission (retools/wave; rt wave -h)")
     s = sub.add_parser("equiv", help="snapshots at function entries of the running program, for the equivalence sandbox (rt_equiv.py)")
     s.add_argument("action", choices=["capture", "list", "boundary", "run", "mutate", "fuzz", "input", "derive", "static"]); s.add_argument("args", nargs="*")
     s.add_argument("--src", help="run: a solution source (its REPLACE line) compiled here as the new code; mutate: the source to mutate (default: the latest round's verified one)")
@@ -1681,7 +1683,12 @@ def main(argv=None):
     s = sub.add_parser("script"); s.add_argument("script"); s.add_argument("args", nargs="*")
     s.add_argument("--analyze", action="store_true", help="let Ghidra auto-analyse before the script")
 
-    a = ap.parse_args(argv)
+    k = 2 if argv[:1] in (["-p"], ["--project"]) else int(bool(argv) and argv[0].startswith(("-p", "--project=")))
+    if argv[k:k + 1] == ["wave"]:  # what follows is its own parser's (retools/wave/cli.py), options first too
+        a = ap.parse_args(argv[:k + 1])
+        a.rest = argv[k + 1:]
+    else:
+        a = ap.parse_args(argv)
     try:
         return run(a)
     except RtError as e:
@@ -1768,6 +1775,9 @@ def run(a):
         return doctor(cfg, a)
     if c == "rebuild-check":
         return rebuild_check(cfg, a)
+    if c == "wave":  # its commands start the bridge when they need it
+        from retools.wave import cli
+        return cli.main(cfg, a.rest, sys.modules[__name__])
     if c == "script":
         running = try_connect(cfg, check=False)
         if running:
