@@ -135,9 +135,30 @@ def show_classes(cfg, top=40, scored=False, as_json=False):
 
 
 # ---------------------------------------------------------------- batches
+def parse_starts(text):
+    """[[(lo, hi or None)...]...]: what --start names, a batch each. 0x401000 is everything from there on,
+    0x401000..0x402000 the functions that start within (both ends included), A..B+C..D two such spans in one batch"""
+    out = []
+    for item in text.split(","):
+        spans = []
+        for part in item.split("+"):
+            lo, dots, hi = part.partition("..")
+            try:
+                spans.append((int(lo, 16), int(hi, 16) if dots else None))
+            except ValueError:
+                raise WaveError(f"--start {part!r}: an address or a span like 0x401000..0x402000") from None
+            if dots and spans[-1][1] < spans[-1][0]:
+                raise WaveError(f"--start {part!r}: the span ends before it starts")
+        if len(spans) > 1 and any(hi is None for _, hi in spans):
+            raise WaveError(f"--start {item!r}: only spans (A..B) can be joined")
+        out.append(spans)
+    return out
+
+
 def split(todo, kind, starts, spans, per_batch, count):
     """the candidates (in address order) as batches: one per class span (its members first, then the other functions
-    of the span), one per start address, else count of them cut into batches"""
+    of the span), one per start (parse_starts; a span is taken whole, whatever per_batch), else count of them cut
+    into batches"""
     ea = lambda r: int(r["addr"], 16)
     groups, have = [], set()
     if kind == "class":
@@ -146,9 +167,11 @@ def split(todo, kind, starts, spans, per_batch, count):
             g.sort(key=lambda r: (ea(r) not in members, ea(r)))
             groups.append(sorted(g[:per_batch], key=ea))
             have |= {r["addr"] for r in groups[-1]}
-    elif len(starts) > 1:
+    elif len(starts) > 1 or any(hi is not None for s in starts for _, hi in s):
         for s in starts:
-            groups.append([r for r in todo if ea(r) >= s and r["addr"] not in have][:per_batch])
+            g = [r for r in todo if any(ea(r) >= lo and (hi is None or ea(r) <= hi) for lo, hi in s)
+                 and r["addr"] not in have]
+            groups.append(g if s[0][1] is not None else g[:per_batch])
             have |= {r["addr"] for r in groups[-1]}
     else:
         if kind == "any":
@@ -165,19 +188,21 @@ def batches(cfg, wave, kind="cohort", start="0", count=20, per_batch=10, min_byt
     b, img = cfg.bridge(), Image(cfg.binary)
     sizes = {int(e[0], 16): (int(e[1]), e[3]) for e in b.call("funclist")}
     inv, done, orig = inventory(cfg), taken(cfg, wave), origins(cfg)
-    starts = [int(x, 16) for x in start.split(",")]
+    starts = parse_starts(start)
+    if kind == "class" and any(hi is not None for s in starts for _, hi in s):
+        raise WaveError("--kind class: --start names vtables, not spans")
     max_bytes = max_bytes or (2000 if kind in ("cohort", "class") else 400)
     spans = []
     if kind == "class":
         found = find_vtables({k: v[0] for k, v in sizes.items()}, set(inv), img)
-        for vt in starts:
+        for vt in (s[0][0] for s in starts):
             if vt not in found:
                 raise WaveError(f"0x{vt:08x}: no vtable the program's code stores")
             span = own_span(found, vt)
             if span is None:
                 raise WaveError(f"0x{vt:08x}: every slot is another class's too")
             spans.append(span)
-    first = min(s[0] for s in spans) if spans else min(starts)
+    first = min(s[0] for s in spans) if spans else min(lo for s in starts for lo, _ in s)
     todo = []
     for ea in sorted(inv):
         if ea < first or ea in done or (inv[ea].get("not_replaceable") or "").strip() or orig.get(ea) in SKIP_ORIGINS:

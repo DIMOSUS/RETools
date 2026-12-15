@@ -43,12 +43,16 @@ def level(record):
     return "tested"
 
 
+def checker_text(tool_sha256):
+    return f"RETools equiv_static.check_linked, tool_sha256 {tool_sha256}"
+
+
 def proof_binding(cfg, source, source_sha256, headers, compiler, tool_sha256):
     """the binding of a proof rt wave's checker made (checker.Checker.check)"""
     return {
         "source": source, "source_sha256": source_sha256, "headers": headers,
         "compiler": f"cl {compiler} with RETools equiv_source.FLAGS (the Release ClCompile options)",
-        "checker": f"RETools equiv_static.check_linked, tool_sha256 {tool_sha256}",
+        "checker": checker_text(tool_sha256),
         "shipped_identity": "Release compiles this exact file with the same options and headers; the checker linked its "
                             "object by hand at the original image base with the entry jump through rt_r_<addr>, as the "
                             "Release postlink does; a call to another replaced function went to that function's original "

@@ -10,8 +10,8 @@ from pathlib import Path
 
 from retools.rewrite import buildplan
 from retools.wave import registry, sources
-from retools.wave.checks import header_hashes
-from retools.wave.config import WaveError, rows, sha256
+from retools.wave.checks import header_hashes, keep_inputs
+from retools.wave.config import WaveError, rows, sha256, write_rows
 
 ITEM = re.compile(r'^[ \t]*<ClCompile Include="([^"]+)".*$', re.M)
 
@@ -73,7 +73,7 @@ def review_copy(cfg, path, wave_name):
 def choose(cfg, wave, verdicts, reviews):
     """([(source, destination, its verdict rows)], done) of what may go in; what stays is printed with its reason"""
     done = sources.replaced(cfg.naming, cfg.src)
-    recorded = registry.recorded_sources(cfg)
+    recorded = {int(r["entry"], 16) for r in rows(registry.records_path(cfg)) if r.get("status") != "partial"}
     framed = buildplan.framed(cfg.sol)
     ok = lambda r: r["verdict"] == "proven" or (r["addr"], r["source_sha256"]) in reviews
     by_file, out = {}, []
@@ -91,7 +91,7 @@ def choose(cfg, wave, verdicts, reviews):
             why = "the source changed after the check"
         elif {ea for ea, _ in sources.replacements(sources.read(src), cfg.naming)} != eas:
             why = "the file replaces entries the verdicts do not cover"
-        elif eas & set(recorded):
+        elif eas & recorded:
             why = "an entry already has a registry record"
         elif any(ea in done and not _left_by_a_broken_run(done[ea], src, cfg.src / src.relative_to(src_dir)) for ea in eas):
             why = "an entry is already replaced in src/"
@@ -199,7 +199,7 @@ def admit(cfg, wave_name, dry=False, take_headers=False, force_headers=False):
         return True
     kept = cfg.evidence / "results" / "waves" / f"{wave_name}.jsonl"
     kept.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(wave / "verdicts.jsonl", kept)
+    write_rows(kept, [{k: v for k, v in r.items() if k != "inputs"} for r in rows(wave / "verdicts.jsonl")])
     lines = []
     for src, dest, rs in chosen:
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -209,8 +209,11 @@ def admit(cfg, wave_name, dry=False, take_headers=False, force_headers=False):
             lines.append(json.dumps(reviewed(cfg, wave_name, r, dest, kept, rv) if rv
                                     else proven(cfg, wave_name, r, dest, kept)))
             print(f"  {r['addr']} {r.get('name')} -> {cfg.rel(dest)}" + (" (reviewed)" if rv else ""))
-    with open(registry.records_path(cfg), "a", encoding="utf-8", newline="\n") as f:
-        f.write("".join(ln + "\n" for ln in lines))
+    keep_inputs(cfg, [r for _, _, rs in chosen for r in rs])
+    path, going = registry.records_path(cfg), {r["addr"] for _, _, rs in chosen for r in rs}
+    old = [ln for ln in (path.read_text(encoding="utf-8").splitlines() if path.exists() else []) if ln.strip()]
+    old = [ln for ln in old if json.loads(ln)["entry"] not in going]  # a partial record: an investigation, now done
+    path.write_text("".join(ln + "\n" for ln in old + lines), encoding="utf-8", newline="\n")
     return True
 
 

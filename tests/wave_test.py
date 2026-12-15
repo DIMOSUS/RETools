@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -21,8 +22,8 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 import pe_fixture  # noqa: E402
 import rt  # noqa: E402
 from retools.core.naming import Naming  # noqa: E402
-from retools.wave import (admit, calltypes, checker, checks, cli, config, cost, database, directx, packets,  # noqa: E402
-                          registry, select, sources)
+from retools.wave import (admit, calltypes, checker, checks, cli, config, cost, database, directx, link,  # noqa: E402
+                          packets, registry, select, sources)
 from retools.wave.config import WaveConfig, WaveError  # noqa: E402
 
 NM = Naming.of_dict({"prefix": "GAME", "namespace": "game"})
@@ -311,11 +312,129 @@ class Checks(Solution):
         self.assertEqual(config.rows(self.sol / "build/waves/w1/verdicts.jsonl")[0]["claim"], "proven")
 
 
+class Renew(Solution):
+    """a proof is checked again only when its code or the facts it read moved: the compiler and the database replaced"""
+
+    def setUp(self):
+        super().setUp()
+        self.write("include/game/core/list.hpp", HEADER)
+        self.src = self.write("src/core/destroy.cpp", SOURCE)
+        self.binding = registry.proof_binding(self.cfg, "src/core/destroy.cpp", config.sha256(self.src),
+                                              checks.header_hashes(self.cfg, SOURCE), "19", "t")
+        for d in ("evidence", "build"):
+            (self.sol / d).mkdir(exist_ok=True)
+        config.write_rows(registry.records_path(self.cfg), [
+            {"entry": "0x00401000", "status": "graph_proven", "context": "x", "proof_binding": self.binding}])
+        self.code, self.facts = {0x500000: b"\x90\xc3"}, "F"
+        c = self.checker = object.__new__(checker.Checker)
+        c.cfg, c.rt, c.prog = self.cfg, None, unittest.mock.Mock()
+        c.source = unittest.mock.Mock()
+        c.static = unittest.mock.Mock()
+        c.static.unsound.return_value = None
+        c.static.facts_sha256.side_effect = lambda *a: self.facts
+        c.E = unittest.mock.Mock(EquivError=ValueError)
+        c.build = lambda ea, source, text: (self.built(), None)
+        self.checked = []
+
+    def built(self):
+        return unittest.mock.Mock(code=self.code, placed=(0x500000, 0x500002))
+
+    def proofs(self, verdict="proven"):
+        def many(cfg, pairs, *a, **kw):
+            self.checked += [ea for ea, _ in pairs]
+            return [{"addr": f"0x{ea:08x}", "verdict": verdict, "source_sha256": config.sha256(src), "tool_sha256": "new",
+                     "inputs": {"code_sha256": checker.code_sha256(self.built()), "facts": [], "facts_sha256": self.facts}}
+                    for ea, src in pairs]
+        return many
+
+    def run_(self, fn, verdict="proven", **kw):
+        self.checked.clear()
+        with unittest.mock.patch.object(checks, "Checker", lambda cfg: self.checker), \
+                unittest.mock.patch.object(checks, "prove_many", self.proofs(verdict)):
+            return quiet(fn, self.cfg, **kw)[0], list(self.checked)
+
+    def test_only_what_moved(self):
+        self.assertEqual(self.run_(checks.reprove), (True, [0x401000]))  # nothing kept of the proof yet
+        self.assertEqual(self.run_(checks.reprove), (True, []))
+        self.assertEqual(self.run_(checks.reprove, every=True), (True, [0x401000]))
+        self.facts = "G"
+        self.assertEqual(self.run_(checks.reprove), (True, [0x401000]))
+        self.code = {0x500000: b"\x91\xc3"}
+        self.assertEqual(self.run_(checks.reprove), (True, [0x401000]))
+        self.assertEqual(self.run_(checks.reprove), (True, []))
+        self.checker.static.unsound.return_value = "a rule"
+        self.assertEqual(self.run_(checks.reprove), (True, [0x401000]))
+
+    def test_a_proof_lost_stays_lost(self):
+        self.run_(checks.reprove)
+        self.code = {0x500004: b"\x90\xc3"}  # the same bytes elsewhere
+        for _ in range(2):
+            self.assertEqual(self.run_(checks.reprove, "not proven"), (False, [0x401000]))
+
+    def test_a_header_of_the_same_code_is_bound_without_a_check(self):
+        self.run_(checks.reprove)
+        self.write("include/game/core/list.hpp", HEADER + "// more\n")
+        self.assertEqual(self.run_(checks.rebind, apply=True), (True, []))
+        b = config.rows(registry.records_path(self.cfg))[0]["proof_binding"]
+        self.assertEqual(b, self.binding | {"headers": checks.header_hashes(self.cfg, SOURCE)})
+        self.write("include/game/core/list.hpp", HEADER + "// other\n")
+        self.code = {0x500000: b"\x91\xc3"}
+        self.assertEqual(self.run_(checks.rebind, "not proven", apply=True), (False, [0x401000]))
+        self.assertEqual(config.rows(registry.records_path(self.cfg))[0]["proof_binding"], b)
+        self.assertEqual(self.run_(checks.rebind, apply=True), (True, [0x401000]))
+        self.assertIn("tool_sha256 new", config.rows(registry.records_path(self.cfg))[0]["proof_binding"]["checker"])
+
+
+WORKER = """import json, os, sys
+for ln in sys.stdin:
+    r = json.loads(ln)
+    if r["addr"].endswith("bad"):
+        sys.exit("a crash")
+    print("noise")
+    print(json.dumps({"addr": r["addr"], "verdict": "proven", "pid": os.getpid()}), flush=True)
+"""
+
+
+class Labels(Solution):
+    def test_unlabelled(self):
+        self.write("gen/asm/public.inc", "PUBLIC L00401000\nPUBLIC L00402000\nPUBLIC L00403000\n")
+        self.write("w/src/a.cpp", "extern int all_00402000; // was all_00402008\nextern char text_00402001[];\nint unknown_0x00402004;")
+        self.write("w/include/game/a.hpp", "void far_00900000();\n")
+        self.assertEqual(link.unlabelled(self.cfg, self.sol / "w"), {("text_00402001", 0x402000, 1): "w/src/a.cpp"})
+
+
+class Queue(Solution):
+    """prove_many's processes: a small program answering in the checker's place"""
+
+    def many(self, entries, program=WORKER, **kw):
+        p, popen = self.write("worker.py", program), subprocess.Popen
+        with unittest.mock.patch.object(checker.subprocess, "Popen",
+                                        lambda cmd, **k: popen([sys.executable, str(p)], **k)):
+            return quiet(checker.prove_many, self.cfg, [(ea, "none.cpp") for ea in entries], **kw)
+
+    def test_every_entry_once(self):
+        got, _ = self.many(range(0x1000, 0x1028), jobs=3)
+        self.assertEqual([int(r["addr"], 16) for r in got], list(range(0x1000, 0x1028)))
+        self.assertLessEqual(len({r["pid"] for r in got}), 3)
+
+    def test_a_crash_loses_one_entry(self):
+        entries = [0x1000, 0x2bad, 0x1001, 0x1002]
+        with self.assertRaisesRegex(WaveError, "without a record for 0x00002bad: a crash"):
+            self.many(entries, jobs=1)
+        got, said = self.many(entries, jobs=1, partial=True)
+        self.assertEqual((len(got), "0x00002bad" in said), (3, True))
+
+    def test_a_checker_that_cannot_start(self):
+        with self.assertRaisesRegex(WaveError, "no bridge"):
+            self.many([1, 2, 3], "import sys\nsys.exit('no bridge')", jobs=2)
+
+
 class Batches(unittest.TestCase):
     ROWS = [{"addr": f"0x{0x401000 + 0x10 * k:08x}", "size": 16, "blockers": b}
             for k, b in enumerate(([], ["icall"], [], ["stackaddr"], [], []))]
 
-    def got(self, kind, starts=(0,), spans=(), per_batch=2, count=99):
+    def got(self, kind, start="0", spans=(), per_batch=2, count=99):
+        starts = select.parse_starts(start)
         return [[int(r["addr"], 16) & 0xFF for r in g] for g in select.split(list(self.ROWS), kind, starts, spans,
                                                                             per_batch, count)]
 
@@ -323,7 +442,15 @@ class Batches(unittest.TestCase):
         self.assertEqual(self.got("cohort", count=3), [[0, 0x10], [0x20]])
 
     def test_a_batch_per_start(self):
-        self.assertEqual(self.got("cohort", (0x401010, 0x401020)), [[0x10, 0x20], [0x30, 0x40]])
+        self.assertEqual(self.got("cohort", "0x401010,0x401020"), [[0x10, 0x20], [0x30, 0x40]])
+
+    def test_spans_are_taken_whole(self):
+        self.assertEqual(self.got("cohort", "0x401000..0x401020"), [[0, 0x10, 0x20]])
+        self.assertEqual(self.got("cohort", "0x401010..0x401018+0x401040..0x401050,0x401020"),
+                         [[0x10, 0x40, 0x50], [0x20, 0x30]])
+        for bad in ("0x401020..0x401000", "0x401000+0x401010..0x401020", "x"):
+            with self.assertRaises(WaveError):
+                select.parse_starts(bad)
 
     def test_easiest_first(self):
         self.assertEqual(self.got("any", per_batch=6), [[0, 0x20, 0x40, 0x50, 0x30, 0x10]])
@@ -459,6 +586,13 @@ class Admission(Solution):
         self.write("include/game/core/list.hpp", HEADER + "\n")
         with self.assertRaisesRegex(WaveError, "changed since the proof"):
             registry.load(self.cfg)
+
+    def test_a_partial_record_gives_way(self):
+        self.cfg.evidence.mkdir(exist_ok=True)
+        row = {"entry": "0x00401000", "status": "partial", "context": "found"}
+        config.write_rows(registry.records_path(self.cfg), [row])
+        self.assertIn("1 file(s)", quiet(admit.admit, self.cfg, "w1")[1])
+        self.assertEqual([r["status"] for r in config.rows(registry.records_path(self.cfg))], ["graph_proven"])
 
     def test_not_reviewed_stays(self):
         _, said = quiet(admit.admit, self.cfg, "w1", dry=True)

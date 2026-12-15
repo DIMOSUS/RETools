@@ -43,6 +43,7 @@ def check(cfg, wave, groups, jobs, no_verify=False):
         step("every source again")
         checks.verify(cfg, wave, jobs)
     step("names")
+    link.show_unlabelled(cfg, w)
     if sources.show_conflicts(cfg, w):
         (w / "CONSOLIDATE.md").write_text(cfg.template("CONSOLIDATE.md", WAVE=wave), encoding="utf-8")
         print(f"many of them: one agent merges them first ({cfg.rel(w / 'CONSOLIDATE.md')})")

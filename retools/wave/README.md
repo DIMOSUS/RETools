@@ -10,7 +10,8 @@ result in the solution. It works on a solution of `rt vsproj` and the project's 
 From the solution folder (`rt` is `rt.cmd -p <project>`):
 
     rt wave classes                              # the program's classes and what is left of them
-    rt wave prepare W --start A,B,...            # a vtable (or, --kind cohort, an address) for each writer
+    rt wave prepare W --start A,B,...            # a vtable for each writer; with --kind cohort an address, or spans
+                                                 # of addresses: 0x401000..0x402000+0x405000..0x405800
         one agent per build/waves/W/prompts/<k>.md; a writer checks its batch with: rt wave try W K
     rt wave check W --groups N                   # every source from scratch, conflicts, review packets
         one agent per build/waves/W/prompts/review_<k>.md
@@ -27,13 +28,13 @@ From the solution folder (`rt` is `rt.cmd -p <project>`):
 | names | `rt wave conflicts W` | a class defined twice, an address under two names; many of them: `CONSOLIDATE.md`, for one agent |
 | review packets | `rt wave packets W --review N` | for each function not proven: where the checker stopped, the code after each call, the source, the listing |
 | admission | `rt wave admit W` | proven and accepted sources with their headers into `src/`, `include/`, the project, the registry |
-| proofs again | `rt wave rebind --apply` | the proofs whose headers the wave changed |
+| proofs bound again | `rt wave rebind --apply` | the proofs whose headers the wave changed: only those whose compiled code or database facts moved are checked again |
 | build | `rt wave build` | Release and Unproven, with the two repairs a landing usually needs (`pending`, `deep-refs`) |
 | registry | `rt wave registry validate` | the records' structure, references and hashes |
 | names | `rt wave names W --apply` | the functions' C++ names into the database |
 
 Beside a wave: `prove ADDR SOURCE` (one check), `class NAME` (a class from the headers), `review-packet SOURCE` (a review
-packet of any source), `reprove` (every proof again), `promote` (reviewed sources the checker proves now), `crt-aliases`,
+packet of any source), `reprove` (the proofs whose code or facts moved; `--every`: all), `promote` (reviewed sources the checker proves now), `crt-aliases`,
 `com interfaces`, `cost`. Agents never write the database, `src/`, `include/` or the registry; the dispatcher does.
 
 A folder `build/waves/W` holds the batches, packets, prompts, both guides, the writers' `include/`, `src/`, `notes_<k>.jsonl`
@@ -86,7 +87,13 @@ output 5) per byte of original code.
   budget of the first checks, and some may end `out of scope` ("the check's time budget is spent"). Run `try` again.
 - **Set the prototypes first, then prove again.** The checker does not compare the arguments of a callee without a
   prototype. After setting many at once 290 of 293 earlier proofs held; two of the others had been proven by other
-  tools, and one went back to review. Run `reprove` after prototypes changed in bulk or the checker changed.
+  tools, and one went back to review. Run `reprove` after prototypes changed in bulk, `reprove --every` after the
+  checker's core changed.
+- **Bind a proof to what it proves.** Bound to the text of its headers, a proof was made again whenever a shared class
+  got a new member: 186 of 310 in one landing, more with every wave. `evidence/proof_inputs.jsonl` keeps the linked code
+  a proof was made of and the facts of the database it read; while both are the same it stands, after a compile.
+- **Use every processor.** Checks run in `--jobs` processes (three quarters of the processors) that take the next source
+  from one queue, the longest first.
 - **Indirect calls need types.** A call without a prototype puts its function out of scope. Typed fields and method
   tables in the headers let `callsigs` set them.
 - **The checker proves only the paths without an exception.** A handler that only adds to a call trace and throws again

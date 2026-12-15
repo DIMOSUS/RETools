@@ -1,6 +1,7 @@
 """What a landing repairs in the solution's link: the C++ names of functions whose sources still wait in a wave
 (pending), the reference check's reports on data the original reaches through deeper callees (deep_references), and the
 CRT aliases of gen/ made again without a full rt vsproj (crt_aliases)."""
+import bisect
 import json
 import re
 
@@ -16,6 +17,34 @@ PUBLIC = re.compile(r"^PUBLIC (L[0-9a-f]{8})\s*$", re.M)
 
 def public_labels(cfg):
     return set(PUBLIC.findall((cfg.gen / "asm" / "public.inc").read_text(encoding="utf-8")))
+
+
+BOUND = re.compile(r"\b[A-Za-z]\w*_([0-9a-f]{8})\b")
+
+
+def unlabelled(cfg, folder):
+    """{(name, entry of the label to bind instead, offset from it): file} of the names bound by address under a folder for
+    which the exported program has no label - a string from its second byte, a field of a table: the project's link
+    refuses them, the checker does not see it. {} without an export"""
+    if not (cfg.gen / "asm" / "public.inc").exists():
+        return {}
+    at = sorted(int(x[1:], 16) for x in public_labels(cfg) if re.fullmatch(r"L[0-9a-f]{8}", x))
+    out, have = {}, set(at)
+    for p in sources.headers_under(folder, cfg.naming) + list(sources.sources_under(folder)):
+        for m in BOUND.finditer(re.sub(r"//[^\n]*", "", sources.read(p))):
+            ea = int(m.group(1), 16)
+            k = bisect.bisect(at, ea)
+            if ea not in have and 0 < k < len(at):  # (inside the program: between two labels)
+                out.setdefault((m.group(0), at[k - 1], ea - at[k - 1]), cfg.rel(p))
+    return out
+
+
+def show_unlabelled(cfg, folder):
+    """print them; True when there are any"""
+    bad = unlabelled(cfg, folder)
+    for (name, label, off), p in sorted(bad.items()):
+        print(f"no label for {name} ({p}): the link refuses it - bind 0x{label:08x}, the start of its item, and add {off}")
+    return bool(bad)
 
 
 def pending(cfg, logs=(), check=False):

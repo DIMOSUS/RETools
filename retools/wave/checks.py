@@ -1,15 +1,18 @@
-"""The checks of a wave and of what it admitted: a writer's (try_batch), the dispatcher's from scratch (verify), every proof
-again after the database or the checker changed (reprove), after a shared header changed (rebind), and a reviewed
-source the checker proves now (promote)."""
+"""The checks of a wave and of what it admitted: a writer's (try_batch), the dispatcher's from scratch (verify), the proofs
+again after the database or the checker changed (reprove) or a shared header did (rebind), and a reviewed source the
+checker proves now (promote).
+
+A proof is checked again only when something it rests on moved (renew): evidence/proof_inputs.jsonl keeps, for every
+graph_proven entry, the linked code it was made of and the facts of the database it read."""
 import json
 import time
 from collections import Counter
 
-from retools.wave import registry, sources
-from retools.wave.checker import Checker, prove_many
+from retools.wave import link, registry, sources
+from retools.wave.checker import JOBS, Checker, prove_many
 from retools.wave.config import WaveError, rows, sha256, write_rows
 
-TRY_JOBS, TRY_BUDGET = 4, 60  # a writer's check: one foreground command; the dispatcher checks again with the full budget
+TRY_JOBS, TRY_BUDGET = 4, 60  # a writer's check, beside the other writers': the dispatcher's has JOBS and the full budget
 
 
 def one_line(text, n):
@@ -65,12 +68,13 @@ def try_batch(cfg, wave, k, only=(), budget=TRY_BUDGET):
         if r["verdict"] == "not proven":
             for side, d in zip("AB", r.get("diff") or []):
                 print(f"    {side}: {d[:200]}")
+    link.show_unlabelled(cfg, w)
     missing = [x for x in batch if x not in src]
     if missing:
         print("not written yet:", " ".join(missing))
 
 
-def verify(cfg, wave, jobs=6, only=()):
+def verify(cfg, wave, jobs=JOBS, only=()):
     """verdicts.jsonl: every replaced entry of the wave's sources checked again from scratch, set against the writers'
     claims. Only a `proven` of this run admits a function as proven. With `only` those again, the other records stay.
     Returns the false claims (a proof claimed that this run does not give)"""
@@ -110,23 +114,59 @@ def verify(cfg, wave, jobs=6, only=()):
     return false
 
 
-def reprove(cfg, jobs=8, budget=None):
-    """every graph_proven entry checked again with today's database and checker; the records are left as they are and
-    the verdicts go to build/reprove.jsonl. A proof holds for the prototypes it was made with. True: all still proven"""
+def inputs_path(cfg):
+    return cfg.evidence / "proof_inputs.jsonl"
+
+
+def keep_inputs(cfg, records):
+    """what the proofs of these checks rest on, kept for renew"""
+    new = {r["addr"]: {"entry": r["addr"], "source_sha256": r["source_sha256"]} | r["inputs"]
+           for r in records if r.get("verdict") == "proven" and r.get("inputs")}
+    if new:
+        write_rows(inputs_path(cfg), [x for _, x in sorted(({r["entry"]: r for r in rows(inputs_path(cfg))} | new).items())])
+
+
+def renew(cfg, proofs, jobs=JOBS, budget=None, every=False):
+    """({entry: "held" or the record of a new check}) of (entry, source) pairs proven before: only those whose code or
+    facts moved since their proof are checked again (every: all of them). An entry the checker lost is missing"""
+    out, why = {}, {}
+    if not every:
+        kept = {r["entry"]: r for r in rows(inputs_path(cfg))}
+        made = [(ea, src, kept.get(f"0x{ea:08x}")) for ea, src in proofs]
+        made = [(ea, src, m if m and m["source_sha256"] == sha256(src) else None) for ea, src, m in made]
+        t0, why = time.time(), Checker(cfg).moved(made, jobs)
+        out = {ea: "held" for ea, w in why.items() if w is None}
+        print(f"{len(out)} of {len(proofs)} proofs hold: the same code and facts ({time.time() - t0:.0f} s)", flush=True)
+        for w, n in Counter(w for w in why.values() if w).most_common():
+            print(f"  {n} to check again: {w}", flush=True)
+    todo = [(ea, src) for ea, src in proofs if ea not in out]
+    if todo:
+        t0 = time.time()
+        got = prove_many(cfg, todo, jobs, budget, partial=True)
+        print(f"{len(got)} checked in {time.time() - t0:.0f} s: {dict(Counter(r['verdict'] for r in got))}", flush=True)
+        keep_inputs(cfg, got)
+        out |= {int(r["addr"], 16): r for r in got}
+    return out
+
+
+def reprove(cfg, jobs=JOBS, budget=None, every=False):
+    """every graph_proven entry against today's database and checker: those whose proof moved (renew) checked again. The
+    records are left as they are, the new verdicts go to build/reprove.jsonl. True: all still proven"""
     src = sources.replaced(cfg.naming, cfg.src)
     todo = [int(r["entry"], 16) for r in rows(registry.records_path(cfg)) if r.get("status") == "graph_proven"]
     if not todo:
         print("no graph_proven record")
         return True
     have, lost = [ea for ea in todo if ea in src], [ea for ea in todo if ea not in src]
-    got = prove_many(cfg, [(ea, src[ea]) for ea in have], jobs, budget, partial=True) if have else []
-    write_rows(cfg.sol / "build" / "reprove.jsonl", got)
-    print(f"{len(got)} of {len(todo)} checked again: {dict(Counter(r['verdict'] for r in got))}")
-    bad = [r for r in got if r["verdict"] != "proven"]
+    got = renew(cfg, [(ea, src[ea]) for ea in have], jobs, budget, every) if have else {}
+    new = [r for _, r in sorted(got.items()) if r != "held"]
+    write_rows(cfg.sol / "build" / "reprove.jsonl", new)
+    bad = [r for r in new if r["verdict"] != "proven"]
     for r in bad:
         print(f"{r['addr']} {r.get('name')}: {r['verdict']} - {one_line(r.get('why'), 260)}")
     for ea in lost:
         print(f"0x{ea:08x}: no source in src/")
+    print(f"{len(got) - len(bad)} of {len(todo)} proofs stand")
     return not bad and not lost and len(got) == len(have)
 
 
@@ -139,85 +179,81 @@ def _save(path, lines):
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
-def rebind(cfg, apply=False):
-    """the graph_proven records whose bound headers changed, proven again and bound to the headers as they are now;
-    one that does not prove is left as it was and listed. True: none was left"""
+def rebind(cfg, apply=False, jobs=JOBS):
+    """the graph_proven records whose bound headers changed, bound to the headers as they are now: the proof still holds
+    (renew: the same code) or was made again. One that does not prove is left as it was and listed. True: none was"""
     path = registry.records_path(cfg)
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    todo = []
+    todo, bound, failed = {}, 0, 0
     for i, ln in enumerate(lines):
         r = json.loads(ln) if ln.strip() else {}
-        bound = (r.get("proof_binding") or {}).get("headers")
-        if r.get("status") == "graph_proven" and any(
-                not (cfg.sol / h).is_file() or sha256(cfg.sol / h) != d for h, d in (bound or {}).items()):
-            todo.append((i, r))
-    if not todo:
-        print("no record binds a header that changed")
-        return True
-    checker, failed = Checker(cfg), 0
-    for i, r in todo:
-        b = r["proof_binding"]
-        src = cfg.sol / b["source"]
-        if sha256(src) != b["source_sha256"]:
+        b = r.get("proof_binding") or {}
+        if r.get("status") != "graph_proven" or all(
+                (cfg.sol / h).is_file() and sha256(cfg.sol / h) == d for h, d in (b.get("headers") or {}).items()):
+            continue
+        if sha256(cfg.sol / b["source"]) != b["source_sha256"]:
             print(f"{r['entry']}: the source changed too - check and admit it again")
             failed += 1
             continue
-        res = checker.check(int(r["entry"], 16), src)
-        if res["verdict"] != "proven":
+        todo[int(r["entry"], 16)] = (i, r)
+    if not todo:
+        print(f"{failed} left" if failed else "no record binds a header that changed")
+        return not failed
+    got = renew(cfg, [(ea, cfg.sol / r["proof_binding"]["source"]) for ea, (_, r) in todo.items()], jobs)
+    for ea, (i, r) in todo.items():
+        b, res = r["proof_binding"], got.get(ea, {"verdict": "error", "why": "the checker ended without a record"})
+        if res != "held" and res["verdict"] != "proven":
             print(f"{r['entry']}: {res['verdict']} with the new headers - left as it was: {one_line(res.get('why'), 160)}")
             failed += 1
             continue
-        new = header_hashes(cfg, sources.read(src))
-        changed = sorted({p for p, _ in set(new.items()) ^ set(b["headers"].items())})
-        b["headers"] = new
-        if res.get("tool_sha256"):
-            b["checker"] = f"RETools equiv_static.check_linked, tool_sha256 {res['tool_sha256']}"
+        b["headers"] = header_hashes(cfg, sources.read(cfg.sol / b["source"]))
+        if res != "held" and res.get("tool_sha256"):
+            b["checker"] = registry.checker_text(res["tool_sha256"])
         lines[i] = json.dumps(r)
-        print(f"{r['entry']}: proven again with {', '.join(changed)}")
+        bound += 1
     if apply:
         _save(path, lines)
-    print(f"{len(todo) - failed} rebound, {failed} left" + ("" if apply else " (nothing written; --apply)"))
+    print(f"{bound} rebound, {failed} left" + ("" if apply else " (nothing written; --apply)"))
     return not failed
 
 
-def promote(cfg, only=(), apply=False):
+def promote(cfg, only=(), apply=False, jobs=JOBS):
     """the entries accepted in review whose source the checker proves today (a prototype or a checker rule added since)
     become graph_proven; their review stays as it is"""
     only = keys(only)
     path = registry.records_path(cfg)
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    todo = []
+    todo = {}
     for i, ln in enumerate(lines):
         r = json.loads(ln) if ln.strip() else {}
         rv = r.get("adversarial_review") or {}
-        if r.get("status") == "tested" and rv.get("outcome") == "accepted" and rv.get("source") \
-                and (not only or r["entry"] in only):
-            todo.append((i, r))
-    if not todo:
-        print("no reviewed entry to check")
-        return
-    checker, promoted = Checker(cfg), 0
-    compiler = checker.compiler()
-    for i, r in todo:
-        rv = r["adversarial_review"]
+        if r.get("status") != "tested" or rv.get("outcome") != "accepted" or not rv.get("source") \
+                or only and r["entry"] not in only:
+            continue
         src = cfg.sol / rv["source"]
         if not src.is_file() or sha256(src) != rv["source_sha256"]:
             print(f"{r['entry']}: the source is not the reviewed one - left")
             continue
-        res = checker.check(int(r["entry"], 16), src)
-        if res["verdict"] != "proven":
-            print(f"{r['entry']}: {res['verdict']}")
-            continue
+        todo[r["entry"]] = (i, r, src)
+    if not todo:
+        print("no reviewed entry to check")
+        return
+    got = prove_many(cfg, [(int(x, 16), src) for x, (_, _, src) in todo.items()], jobs, partial=True)
+    proven = [r for r in got if r["verdict"] == "proven"]
+    print(f"{len(got)} checked: {dict(Counter(r['verdict'] for r in got))}")
+    for res in proven:
+        i, r, src = todo[res["addr"]]
+        rv = r["adversarial_review"]
         r["status"] = "graph_proven"
         r["context"] = (r.get("context") or "") + (
             " Later the value-graph checker proved the same source (rt wave promote: a prototype or a checker rule "
             "added since); the review is kept as it was.")
         r["proof_binding"] = registry.proof_binding(cfg, rv["source"], rv["source_sha256"],
-                                                    header_hashes(cfg, sources.read(src)), compiler,
+                                                    header_hashes(cfg, sources.read(src)), res.get("compiler"),
                                                     res.get("tool_sha256"))
         lines[i] = json.dumps(r)
-        promoted += 1
         print(f"{r['entry']}: proven - graph_proven, review kept")
-    if apply and promoted:
+    if apply and proven:
         _save(path, lines)
-    print(f"{promoted} of {len(todo)} promoted" + ("" if apply else " (nothing written; --apply)"))
+        keep_inputs(cfg, proven)
+    print(f"{len(proven)} of {len(todo)} promoted" + ("" if apply else " (nothing written; --apply)"))

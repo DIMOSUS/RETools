@@ -8,22 +8,31 @@ gen/framed.txt gets its C++ EH frame. A wave's include/ comes before the solutio
 
 The checker reads the argument layout and the result from the database: a function needs its prototype first (rt wave
 prototypes). A callee without one is called with arguments nothing compares - after prototypes were set in bulk, prove
-again (rt wave reprove)."""
+again (rt wave reprove).
+
+What a verdict rests on is the linked code, the facts of the database the check read and the original: a proof keeps
+them (inputs_of), and while a source still gives the same code and the facts read the same, the proof holds without a
+check (Checker.moved) - however its headers' text changed."""
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from retools.wave import sources
-from retools.wave.config import ROOT, WaveError, write_rows
+from retools.wave.config import ROOT, WaveError
 
 BUDGET_S = 240  # wall-clock seconds one check may take: past it, out of scope
+START_S = 900  # a process's first check may wait for the program's closed world
+JOBS = max(1, (os.cpu_count() or 1) * 3 // 4)  # checks at once
+INPUTS = ("facts", "facts_sha256", "facts_values", "rule_version", "rules", "tool_sha256")
 EXIT = {"proven": 0, "proven-float": 0, "not proven": 3}
 
 
@@ -61,6 +70,17 @@ class SolutionAliases(dict):
         return ea
 
 
+def code_sha256(built):
+    """SHA-256 of all the checker sees of a source: the linked bytes with their addresses - calls and data resolved -,
+    the range placed and the string literals"""
+    h = hashlib.sha256(json.dumps(list(built.placed)).encode())
+    for part in (built.code, getattr(built.code, "literals", None) or {}):
+        h.update(b"|")
+        for at in sorted(part):
+            h.update(b"%x:%s;" % (at, bytes(part[at]).hex().encode()))
+    return h.hexdigest()
+
+
 def source_tree(source):
     """the src/ folder a source lies in (a wave's or the solution's), else the source's folder"""
     p = Path(source).resolve()
@@ -86,6 +106,7 @@ class Checker:
         self.prog = equiv_static.Program(str(cfg.binary), cfg.project_dir, self.bridge)
         getattr(self.prog.bridge, "pin", bool)()  # a check after the database moved is no verdict
         self.framed = buildplan.framed(cfg.sol)
+        self.names = {}
 
     def compiler(self):
         return self.source.compiler_version(self.rt)
@@ -110,14 +131,7 @@ class Checker:
         if addr not in {ea for ea, _ in sources.replacements(text, nm)}:
             return rec | {"verdict": "error", "why": f"the source has no {nm.replace}(0x{addr:08x}, ...) line"}
         try:
-            tree = source_tree(source)  # a wave's src/: its own headers and functions
-            own = tree.parent / "include"
-            inc = ([own] if own.is_dir() and tree.parent != self.cfg.sol else []) + list(self.inc)
-            # a source waiting in a wave counts too: an admitted header may declare its function, and the link takes
-            # the program's own code for it (rt wave pending), as the check does
-            aliases = SolutionAliases(self.aliases, {**sources.entries_by_name(nm, *self.cfg.wave_sources()),
-                                                     **sources.entries_by_name(nm, self.cfg.src, tree)})
-            built = self.source.build(text, addr, inc, aliases, self.rt, eh=addr in self.framed)
+            built, aliases = self.build(addr, source, text)
         except self.E.EquivError as e:
             errors = [ln.split("): ", 1)[-1] for ln in str(e).splitlines() if " error " in ln]
             why = "the source does not compile: " + "; ".join(errors) if errors else str(e)
@@ -128,7 +142,56 @@ class Checker:
         rec |= {k: res[k] for k in ("verdict", "why", "diff", "exactly", "by_formula", "contract_wider", "tool_sha256")
                 if res.get(k)}
         rec["seconds"] = round(time.time() - t0, 2)
+        if rec["verdict"] == "proven":
+            rec["inputs"] = {"code_sha256": code_sha256(built)} | {k: res[k] for k in INPUTS if k in res}
         return rec
+
+    def build(self, addr, source, text):
+        """(the source compiled and linked as the solution does, the aliases its link used)"""
+        nm, tree = self.cfg.naming, source_tree(source)  # a wave's src/: its own headers and functions
+        own = tree.parent / "include"
+        inc = ([own] if own.is_dir() and tree.parent != self.cfg.sol else []) + list(self.inc)
+        if tree not in self.names:
+            # a source waiting in a wave counts too: an admitted header may declare its function, and the link takes
+            # the program's own code for it (rt wave pending), as the check does
+            self.names[tree] = {**sources.entries_by_name(nm, *self.cfg.wave_sources()),
+                                **sources.entries_by_name(nm, self.cfg.src, tree)}
+        aliases = SolutionAliases(self.aliases, self.names[tree])
+        return self.source.build(text, addr, inc, aliases, self.rt, eh=addr in self.framed), aliases
+
+    def moved(self, proofs, jobs=JOBS):
+        """{entry: why it needs a check, None while its proof holds} of (entry, source, the inputs of its proof): it
+        holds while the source gives the code that was proven, the facts of the database read as they did and no rule
+        it used was found unsound since. Compiles only"""
+        def code(p):
+            ea, source, made = p
+            if not made:
+                return "no inputs of its proof are kept yet"
+            try:
+                built, _ = self.build(ea, Path(source), sources.read(source).replace("\r\n", "\n"))
+            except self.E.EquivError as e:
+                return f"it does not build: {' '.join(str(e).split())[:200]}"
+            return None if code_sha256(built) == made["code_sha256"] else "its code changed"
+
+        if any(made for _, _, made in proofs):
+            self.source.cl_env(self.rt)  # once, before the threads
+        with ThreadPoolExecutor(jobs) as ex:
+            out = dict(zip((ea for ea, _, _ in proofs), ex.map(code, proofs)))
+        for ea, _, made in proofs:
+            if out[ea] is None:
+                out[ea] = self.static.unsound(made) or (
+                    None if self.static.facts_sha256(self.prog.protos, self.prog.bridge, made["facts"],
+                                                     made.get("facts_values")) == made["facts_sha256"]
+                    else "the database's facts changed")
+        return out
+
+
+def asked(lines):
+    """the (entry, source) pairs of JSON lines, each when it is asked for (prove_many's queue)"""
+    for ln in lines:
+        if ln.strip():
+            r = json.loads(ln)
+            yield int(r["addr"], 16), r["source"]
 
 
 def prove(cfg, pairs, budget=None, as_json=False):
@@ -153,42 +216,67 @@ def prove(cfg, pairs, budget=None, as_json=False):
     return worst
 
 
-def prove_many(cfg, pairs, jobs=4, budget=None, said=lambda rec: None, partial=False):
-    """the records of (entry, source) pairs, checked by `jobs` processes; said(record) as each comes. A process that
-    ends early, or is stopped after far more time than its checks may take, is an error - no verdict is missing
-    silently; with partial the lost entries are printed and the other records returned"""
-    parts = [p for p in (pairs[k::jobs] for k in range(jobs)) if p]
+def prove_many(cfg, pairs, jobs=JOBS, budget=None, said=lambda rec: None, partial=False):
+    """the records of (entry, source) pairs, checked by `jobs` processes that take the next one from a common queue, the
+    longest sources first; said(record) as each comes. A process that ends early, or is stopped after far more time
+    than its check may take, loses that entry and another goes on - no verdict is missing silently: an error, or with
+    partial the lost entries printed and the other records returned"""
+    size = lambda p: Path(p[1]).stat().st_size if Path(p[1]).is_file() else 0
+    todo, lock = deque(sorted(pairs, key=size, reverse=True)), threading.Lock()
+    cmd = [sys.executable, str(ROOT / "rt.py"), "-p", cfg.project, "wave", "--solution", str(cfg.sol), "prove",
+           "--pairs", "-", "--json"] + (["--budget", str(budget)] if budget else [])
+    out, why = [], []
 
-    def run(part):
-        with tempfile.TemporaryDirectory(prefix="rt-wave-") as d:
-            todo = Path(d) / "pairs.jsonl"
-            write_rows(todo, [{"addr": f"0x{ea:08x}", "source": str(src)} for ea, src in part])
-            cmd = [sys.executable, str(ROOT / "rt.py"), "-p", cfg.project, "wave", "--solution", str(cfg.sol), "prove",
-                   "--pairs", str(todo), "--json"] + (["--budget", str(budget)] if budget else [])
-            got = []
-            with open(Path(d) / "err.txt", "w+", encoding="utf-8", errors="replace") as err:
-                p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, text=True, encoding="utf-8",
-                                     errors="replace")
-                stop = threading.Timer(900 + len(part) * ((budget or BUDGET_S) + 120), p.kill)
-                stop.start()
-                for ln in p.stdout:
-                    if ln.startswith("{"):
-                        got.append(json.loads(ln))
-                        said(got[-1])
-                p.wait()
-                stop.cancel()
+    def ask(p, pair, limit):
+        stop = threading.Timer(limit, p.kill)
+        stop.start()
+        try:
+            p.stdin.write(json.dumps({"addr": f"0x{pair[0]:08x}", "source": str(pair[1])}) + "\n")
+            p.stdin.flush()
+            return next((json.loads(ln) for ln in p.stdout if ln.startswith("{")), None)
+        except OSError:
+            return None
+        finally:
+            stop.cancel()
+
+    def work():
+        answered = True
+        while answered and todo:  # (a process that never answers is not started again)
+            answered = False
+            with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as err:
+                p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True,
+                                     encoding="utf-8", errors="replace")
+                try:
+                    while True:
+                        with lock:
+                            pair = todo.popleft() if todo else None
+                        if pair is None:
+                            return
+                        rec = ask(p, pair, (0 if answered else START_S) + (budget or BUDGET_S) + 120)
+                        if rec is None:
+                            break
+                        answered = True
+                        with lock:
+                            out.append(rec)
+                            said(rec)
+                finally:
+                    try:
+                        p.stdin.close()
+                    except OSError:
+                        pass
+                    p.wait()
+                    p.stdout.close()
                 err.seek(0)
-                return got, err.read().strip()[-400:]
+                why.append(err.read().strip()[-400:])
 
-    out, lost, why = [], {f"0x{ea:08x}" for ea, _ in pairs}, []
-    with ThreadPoolExecutor(max(1, len(parts))) as ex:
-        for got, err in ex.map(run, parts):
-            out += got
-            why += [err] if err else []
-    lost -= {r["addr"] for r in out}
+    n = max(1, min(jobs, len(pairs)))
+    with ThreadPoolExecutor(n) as ex:
+        for done in [ex.submit(work) for _ in range(n)]:
+            done.result()
+    lost = {f"0x{ea:08x}" for ea, _ in pairs} - {r["addr"] for r in out}
     if lost:
         text = (f"a checker process ended without a record for {', '.join(sorted(lost))}: "
-                + (" | ".join(why) or "no message"))
+                + (" | ".join(x for x in why if x) or "no message"))
         if not partial:
             raise WaveError(text)
         print(text)

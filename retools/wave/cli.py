@@ -9,8 +9,12 @@ A wave in four commands:
 Its single steps and what else there is: the commands below."""
 import argparse
 import json
+import sys
 
+from retools.wave.checker import JOBS
 from retools.wave.config import WaveConfig, WaveError, rows
+
+JOBS_HELP = f"checks at once (default {JOBS}: three quarters of the processors)"
 
 
 def commas(s):
@@ -29,7 +33,8 @@ def parser():
         return p
 
     p = add("prepare", "batches, prototypes and the writers' packets and prompts")
-    p.add_argument("--start", required=True, help="vtables (--kind class: a class a writer) or addresses (cohort)")
+    p.add_argument("--start", required=True, help="vtables (--kind class: a class a writer); addresses and "
+                                                 "spans A..B, A..B+C..D (--kind cohort), a writer each")
     p.add_argument("--kind", default="class", choices=("class", "cohort"))
     p.add_argument("--per-batch", type=int, default=20)
     p.add_argument("--max-bytes", type=int, help="larger functions go to large.txt, for writers of their own")
@@ -39,7 +44,7 @@ def parser():
     p.add_argument("--budget", type=int, default=60, help="seconds one check may take")
     p = add("check", "the dispatcher's check from scratch, conflicts and the reviewers' packets and prompts")
     p.add_argument("--groups", type=int, default=4, help="reviewers")
-    p.add_argument("--jobs", type=int, default=6, help="checker processes")
+    p.add_argument("--jobs", type=int, default=JOBS, help=JOBS_HELP)
     p.add_argument("--no-verify", action="store_true", help="verdicts.jsonl is current: no new run")
     add("land", "admit what is proven or accepted, then build, check, name and run")
 
@@ -49,7 +54,8 @@ def parser():
     p.add_argument("--json", action="store_true")
     p = add("batches", "the next functions to write, as batches")
     p.add_argument("--kind", default="cohort", choices=("class", "cohort", "leaf", "clean", "any"))
-    p.add_argument("--start", default="0", help="addresses, comma-separated (--kind class: vtables)")
+    p.add_argument("--start", default="0", help="addresses and spans A..B, A..B+C..D, comma-separated "
+                                                    "(--kind class: vtables)")
     p.add_argument("--count", type=int, default=20, help="functions in the wave (with one start)")
     p.add_argument("--per-batch", type=int, default=10)
     p.add_argument("--min-bytes", type=int, default=12)
@@ -67,7 +73,7 @@ def parser():
     p.add_argument("entries", nargs="*", metavar="ADDR")
     add("conflicts", "classes defined twice and addresses named twice")
     p = add("verify", "every source of the wave checked from scratch into verdicts.jsonl")
-    p.add_argument("--jobs", type=int, default=6)
+    p.add_argument("--jobs", type=int, default=JOBS, help=JOBS_HELP)
     p.add_argument("--only", type=commas, default=[], help="these entries; the other verdicts stay")
     p = add("admit", "the proven and accepted sources into src/, include/, the project and the registry")
     p.add_argument("--dry", action="store_true")
@@ -83,14 +89,18 @@ def parser():
     p.add_argument("--pairs", dest="file", help=argparse.SUPPRESS)  # prove_many's
     p.add_argument("--json", action="store_true", help="one JSON line a check")
     p.add_argument("--budget", type=int, help="seconds one check may take (default 240)")
-    p = add("reprove", "every graph_proven entry again, after prototypes or the checker changed", wave=False)
-    p.add_argument("--jobs", type=int, default=8)
+    p = add("reprove", "the proofs whose code or database facts changed, again", wave=False)
+    p.add_argument("--every", action="store_true", help="all of them, whatever changed")
+    p.add_argument("--jobs", type=int, default=JOBS, help=JOBS_HELP)
     p.add_argument("--budget", type=int)
-    p = add("rebind", "the proofs whose headers changed, again", wave=False)
+    p = add("rebind", "the proofs bound to headers that changed: bound again, checked where their code changed",
+            wave=False)
     p.add_argument("--apply", action="store_true")
+    p.add_argument("--jobs", type=int, default=JOBS, help=JOBS_HELP)
     p = add("promote", "reviewed entries the checker proves now become graph_proven", wave=False)
     p.add_argument("entries", nargs="*", metavar="ADDR")
     p.add_argument("--apply", action="store_true")
+    p.add_argument("--jobs", type=int, default=JOBS, help=JOBS_HELP)
 
     p = add("registry", "the evidence registry: validate, summary, list", wave=False)
     p.add_argument("action", choices=("validate", "summary", "list"))
@@ -135,11 +145,14 @@ def run(cfg, a):
         if c == "verify":
             return int(bool(checks.verify(cfg, a.wave, a.jobs, a.only)))
         if c == "promote":
-            return checks.promote(cfg, a.entries, a.apply)
-        return int(not (checks.reprove(cfg, a.jobs, a.budget) if c == "reprove" else checks.rebind(cfg, a.apply)))
+            return checks.promote(cfg, a.entries, a.apply, a.jobs)
+        return int(not (checks.reprove(cfg, a.jobs, a.budget, a.every) if c == "reprove"
+                        else checks.rebind(cfg, a.apply, a.jobs)))
     if c == "prove":
         from retools.wave import checker
-        if a.file:
+        if a.file == "-":
+            pairs = checker.asked(sys.stdin)
+        elif a.file:
             pairs = [(int(r["addr"], 16), r["source"]) for r in rows(a.file)]
         elif a.pairs and len(a.pairs) % 2 == 0:
             pairs = [(int(x, 16), s) for x, s in zip(a.pairs[::2], a.pairs[1::2])]
