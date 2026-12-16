@@ -13,7 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 import pe_fixture  # noqa: E402
-from retools.wave import calltypes, eh, link, select  # noqa: E402
+from retools.wave import calltypes, checker, eh, link, select  # noqa: E402
 from retools.wave.image import Image, after_call, hints, scan  # noqa: E402
 
 TEXT, RDATA = 0x401000, 0x402000
@@ -144,6 +144,18 @@ class Code(unittest.TestCase):
         self.assertEqual((tree.depth(TEXT, 0x403018), tree.depth(TEXT + 0x80, 0x403010), tree.depth(TEXT, 0x402000)),
                          (2, 0, None))
         self.assertIsNone(tree.depth(TEXT, 0x403010, limit=1))
+
+
+class Templates(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "dbghelp")
+    def test_a_template_member_is_found_by_its_decorated_name(self):
+        sym = "?remove@?$CheckedArray@UGameEntry@aim@@@aim@@QAEHH@Z"
+        self.assertEqual(checker.template_name(sym), "aim::CheckedArray<aim::GameEntry>::remove")
+        self.assertIsNone(checker.template_name("?remove@Plain@aim@@QAEHH@Z"))
+        a = checker.SolutionAliases({}, {"aim::CheckedArray<aim::GameEntry>::remove": 0x427a20})
+        self.assertEqual(a.get(sym), 0x427a20)
+        self.assertEqual(a.used, {0x427a20})
+        self.assertIsNone(a.get("?at@?$CheckedArray@UGameEntry@aim@@@aim@@QAEHH@Z"))
 
 
 if __name__ == "__main__":

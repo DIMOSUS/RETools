@@ -48,6 +48,22 @@ def qualified(sym):
     return m.group(1) if m else None
 
 
+def template_name(sym):
+    """the canonical qualified name of a decorated member of a class template (sources.canonical), None for any other
+    symbol and where the system has no undecorator"""
+    if not sym.startswith("?") or "?$" not in sym:
+        return None
+    try:
+        import ctypes
+        undecorate = ctypes.WinDLL("dbghelp").UnDecorateSymbolName
+    except (ImportError, AttributeError, OSError):
+        return None
+    out = ctypes.create_string_buffer(4096)
+    undecorate.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]
+    n = undecorate(sym.encode(), out, len(out), 0x1000)  # UNDNAME_NAME_ONLY
+    return sources.canonical(out.value.decode("latin1")) if n and not out.value.startswith(b"?") else None
+
+
 class SolutionAliases(dict):
     """the CRT aliases, and for a symbol nothing else names: the original entry of the solution's function of that
     qualified name. A caller is checked against the original callee, the callee's own replacement on its own - so one
@@ -56,7 +72,7 @@ class SolutionAliases(dict):
 
     def __init__(self, base, entries):
         super().__init__(base)
-        self.entries, self.used = entries, set()
+        self.entries, self.used, self.templates = entries, set(), None
 
     def get(self, key, default=None):
         got = super().get(key)
@@ -64,6 +80,10 @@ class SolutionAliases(dict):
             return got
         q = qualified(key)
         ea = self.entries.get(q) if q else None
+        if ea is None and (q := template_name(key)):
+            if self.templates is None:
+                self.templates = {sources.canonical(k): v for k, v in self.entries.items() if "<" in k}
+            ea = self.templates.get(q)
         if ea is None:
             return default
         self.used.add(ea)
