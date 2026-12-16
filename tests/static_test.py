@@ -299,6 +299,47 @@ class Frames(unittest.TestCase):
         e, _ = run(-0x10, es.const(32, 0))
         self.assertIsNot(d.mem, e.mem)  # without the row the object's bytes go into the call
 
+    def test_either_float_conversion_of_the_crt_is_the_truncation_of_st0(self):
+        """the original's _ftol and a newer compiler's _ftol2 are one function of ST0, exactly and by formula; what
+        each leaves in ECX is its own"""
+        side = self.Side()
+        side.name, side.ftol = "A", {0x405000, 0x406000}
+        p = es.Proto("void __cdecl F(void)")
+
+        def run(t, x):
+            S = es.State("A")
+            es.set_reg(S, "ESP", es.add(es.esp0(), es.const(32, -0x20)))
+            es.set_reg(S, "ST0", x)
+            es.Exec(side).call(S, t, p, True)
+            return S
+        x, y = es.sym(80, "x"), es.sym(80, "y")
+        for mode in (False, True):
+            with self.subTest(mode):
+                es.FLOAT_MODE[0] = mode
+                try:
+                    a, b, c = run(0x405000, x), run(0x406000, x), run(0x406000, y)
+                finally:
+                    es.FLOAT_MODE[0] = False
+                for r in ("EAX", "EDX", "FDEPTH", "ESP", "ST0"):
+                    self.assertIs(es.reg(a, r), es.reg(b, r), r)
+                self.assertIs(a.mem, b.mem)
+                self.assertIsNot(es.reg(b, "EAX"), es.reg(c, "EAX"))
+                self.assertIsNot(es.reg(a, "ECX"), es.reg(b, "ECX"))
+
+    def test_a_difference_is_a_sum_with_the_sign_changed_by_formula(self):
+        a, b = es.sym(32, "da"), es.sym(32, "db")
+        op = lambda n, *xs: es.Exec.float_op("FLOAT_" + n, 32, list(xs))
+        es.FLOAT_MODE[0] = True
+        try:
+            self.assertIs(op("SUB", a, b), op("ADD", op("NEG", b), a))
+            self.assertIsNot(op("SUB", a, b), op("SUB", b, a))
+            self.assertIs(op("NEG", op("NEG", a)), a)
+            self.assertIs(op("MULT", op("NEG", a), b), op("NEG", op("MULT", a, b)))
+            self.assertIs(op("DIV", op("NEG", a), op("NEG", b)), op("DIV", a, b))
+            self.assertIsNot(op("DIV", a, op("NEG", b)), op("DIV", a, b))
+        finally:
+            es.FLOAT_MODE[0] = False
+
     def test_a_stack_object_holding_a_stack_address_is_not_memory(self):
         ex = es.Exec(self.Side({"Vec3": 12}))
         S = es.State("A")

@@ -2599,20 +2599,37 @@ def ffloat(r, w):
     return uf(f"fbits.{w}", w, (r,))
 
 
+def freal_neg(r):
+    """-r of a real term: a constant's sign changed in place, a double negation gone"""
+    if r.op == "uf" and r.val.startswith("fconst."):
+        k = r.val[7:]
+        return uf("fconst." + ("0" if k == "-0" else "-0" if k == "0" else k[1:] if k[0] == "-" else "-" + k), 80, ())
+    if r.op == "uf" and r.val == "f.neg":
+        return r.args[0]
+    return uf("f.neg", 80, (r,))
+
+
 def fop_real(name, w, args, commutative=False):
     """a floating-point operation as a function of the real numbers it takes (no control word, no width), its
-    result in a float of w bits; a constant's sign changed in place"""
+    result in a float of w bits; a difference is the sum with the second operand's sign changed, and a product's or
+    quotient's sign is outside it (both exact in IEEE arithmetic, a NaN's sign apart)"""
     FLOAT_SEEN[0] += 1
     xs = tuple(freal(a) for a in args)
+    if name == "sub":
+        name, commutative, xs = "add", True, (xs[0], freal_neg(xs[1]))
+    minus = False
+    if name in ("mult", "div"):
+        bare = tuple(x.args[0] if x.op == "uf" and x.val == "f.neg" else x for x in xs)
+        minus = sum(a is not b for a, b in zip(xs, bare)) % 2 == 1
+        xs = bare
     flat = equiv_rules.float_assoc(name, xs) if equiv_rules.on("float_assoc") else None
     if flat is not None:
         FIRED.add("float_assoc")
         xs = flat
-    if name == "neg" and xs[0].op == "uf" and xs[0].val.startswith("fconst."):
-        k = xs[0].val[7:]
-        return ffloat(uf("fconst." + ("0" if k == "-0" else "-0" if k == "0" else k[1:] if k[0] == "-" else "-" + k),
-                         80, ()), w)
-    return ffloat(uf("f." + name, 80, xs, commutative), w)
+    if name == "neg":
+        return ffloat(freal_neg(xs[0]), w)
+    r = uf("f." + name, 80, xs, commutative)
+    return ffloat(freal_neg(r) if minus else r, w)
 
 
 class Exec:
@@ -3729,15 +3746,22 @@ class Exec:
 
     def call(self, S, t, p, pushed, target=None, sig=None):
         """a call of the program's function t (prototype p): a term of its arguments and the memory; ESP at the
-        return address (pushed) or at the caller's return address (a tail jump). FLOAT_MODE: the CRT's float to
-        integer conversions (_ftol, _ftol2_sse: Side.ftol) are the truncation of ST0 they compute, popped, the
-        result in EDX:EAX - the original calls one, a newer compiler the other"""
+        return address (pushed) or at the caller's return address (a tail jump). The CRT's float to integer
+        conversions (_ftol, _ftol2, _ftol2_sse: Side.ftol) are the truncation of ST0 they compute, popped, the result
+        in EDX:EAX, whatever the rounding control - the original calls one, a newer compiler the other; ECX and the
+        flags are what that one leaves. No memory of the caller's is read or written"""
         esp = reg(S, "ESP")
-        if FLOAT_MODE[0] and t in self.side.ftol:
+        if t in self.side.ftol:
             FLOAT_SEEN[0] += 1
-            v = uf("f.trunc", 64, (freal(reg(S, "ST0")),))
+            x = reg(S, "ST0")
+            x = freal(x) if FLOAT_MODE[0] else x
+            v = uf("f.trunc", 64, (x,))
             set_reg(S, "EAX", ext(v, 0, 32))
             set_reg(S, "EDX", ext(v, 32, 32))
+            set_reg(S, "ECX", uf(f"ftol.{t:08x}.ECX", 32, (x, reg(S, "ECX"))))
+            for r in [f for f in FLAGS if f != "DF"] + ["FPUStatusWord", "C0", "C1", "C2", "C3"]:
+                o, n = regs()[r]
+                write_reg(S, o, n, uf(f"ftol.{t:08x}.{r}", 8 * n, (x,)))
             for i in range(7):
                 set_reg(S, f"ST{i}", reg(S, f"ST{i + 1}"))
             set_reg(S, "FDEPTH", add(reg(S, "FDEPTH"), const(32, -1)))
@@ -5774,7 +5798,7 @@ def one_check(prog, imgB, addr, timeout_ms, limit, floats, assume=None):
                     return A.lift(a)
                 except OutOfScope:
                     return None
-            # (the CRT's float conversions stay calls: FLOAT_MODE's abstraction of them)
+            # (the CRT's float conversions stay calls: Frame.call's abstraction of them)
             A.follow = equiv_rules.wrapper_follow(lift, A.calls(cA) - set(A.ftol), B.calls(cB), addr)
             if A.follow:
                 equiv_rules.used(getattr(prog, "facts", None), "wrapper_follow")
