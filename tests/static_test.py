@@ -326,6 +326,19 @@ class Frames(unittest.TestCase):
                 self.assertIsNot(es.reg(b, "EAX"), es.reg(c, "EAX"))
                 self.assertIsNot(es.reg(a, "ECX"), es.reg(b, "ECX"))
 
+    def test_a_constant_converted_exactly_is_that_constant(self):
+        f32, f64 = es.const(32, 0x41c80000), es.const(64, 0x4039000000000000)  # 25.0
+        wide = es.fconvert("FLOAT_FLOAT2FLOAT", f32, 80)
+        self.assertIs(wide, es.fconvert("FLOAT_FLOAT2FLOAT", f64, 80))
+        self.assertIs(es.fconvert("FLOAT_FLOAT2FLOAT", wide, 32), f32)
+        one = es.fconvert("FLOAT_INT2FLOAT", es.const(32, 1), 80)
+        self.assertIs(es.fconvert("FLOAT_FLOAT2FLOAT", one, 32), es.const(32, 0x3f800000))
+        self.assertIsNone(es.fconvert("FLOAT_FLOAT2FLOAT", es.const(64, 0x3fb999999999999a), 32))  # 0.1 rounds
+        self.assertIsNone(es.fconvert("FLOAT_INT2FLOAT", es.const(32, 0x01000001), 32))  # 2^24 + 1 rounds
+        self.assertIsNone(es.fconvert("FLOAT_FLOAT2FLOAT", es.const(32, 0x7fc00000), 64))  # a NaN
+        minus = es.fconvert("FLOAT_FLOAT2FLOAT", es.const(32, 0x80000000), 64)
+        self.assertIs(minus, es.const(64, 1 << 63))
+
     def test_a_difference_is_a_sum_with_the_sign_changed_by_formula(self):
         a, b = es.sym(32, "da"), es.sym(32, "db")
         op = lambda n, *xs: es.Exec.float_op("FLOAT_" + n, 32, list(xs))

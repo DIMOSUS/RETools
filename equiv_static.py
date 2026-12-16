@@ -2574,6 +2574,15 @@ def _fbits(v, w):
     return None
 
 
+def fconvert(name, x, w):
+    """the constant x (an integer: FLOAT_INT2FLOAT, a float: FLOAT_FLOAT2FLOAT) as a float of w bits where it is one
+    exactly, whatever the control word - FLD1, a float's and a double's 1.0 are one number; else None"""
+    from fractions import Fraction
+    v = Fraction(signed(x.val, x.bits)) if name == "FLOAT_INT2FLOAT" else _fvalue(x)
+    b = None if v is None else _fbits(v, w)
+    return const(w, b) if b is not None and _fvalue(const(w, b)) == v else None
+
+
 def freal(x):
     """the real number a float term holds (an 80-bit term of no width of its own)"""
     w = x.bits
@@ -3421,10 +3430,13 @@ class Exec:
         elif name in ("FLOAT_SQRT", "FLOAT_INT2FLOAT", "FLOAT_FLOAT2FLOAT", "FLOAT_TRUNC", "FLOAT_CEIL", "FLOAT_FLOOR",
                       "FLOAT_ROUND"):
             x = rd(0)
+            exact = fconvert(name, x, ob) if x.op == "c" and name in ("FLOAT_INT2FLOAT", "FLOAT_FLOAT2FLOAT") else None
             back = equiv_rules.float_widen_back(x, ob) if name == "FLOAT_FLOAT2FLOAT" and x.op == "uf" and \
                 equiv_rules.on("float_widen_back") else None
             if name == "FLOAT_FLOAT2FLOAT" and x.bits == ob:
                 r = x
+            elif exact is not None:
+                r = exact
             elif back is not None:
                 FIRED.add("float_widen_back")
                 r = back
