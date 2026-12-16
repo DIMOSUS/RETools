@@ -42,6 +42,8 @@ def check(cfg, wave, groups, jobs, no_verify=False):
         directx.outs(cfg, apply=True)
         step("every source again")
         checks.verify(cfg, wave, jobs)
+    step("the solution's sources under the wave's headers")
+    checks.under_headers(cfg, wave, jobs)
     step("names")
     link.show_unlabelled(cfg, w)
     if sources.show_conflicts(cfg, w):

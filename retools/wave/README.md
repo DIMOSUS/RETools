@@ -13,7 +13,7 @@ From the solution folder (`rt` is `rt.cmd -p <project>`):
     rt wave prepare W --start A,B,...            # a vtable for each writer; with --kind cohort an address, or spans
                                                  # of addresses: 0x401000..0x402000+0x405000..0x405800
         one agent per build/waves/W/prompts/<k>.md; a writer checks its batch with: rt wave try W K
-    rt wave check W --groups N                   # every source from scratch, conflicts, review packets
+    rt wave check W --groups N                   # every source from scratch, the solution under the wave's headers, conflicts, review packets
         one agent per build/waves/W/prompts/review_<k>.md
         after a fix: rt wave verify W --only ADDR, then rt wave packets W --review 1 --only ADDR (a second pass)
     rt wave land W                               # into src/, the registry and the database; built, checked and run

@@ -186,6 +186,24 @@ class Checker:
         return out
 
 
+def unbuilt(cfg, pairs, include, jobs=JOBS):
+    """[(source, what the compiler or the link says)] of the (entry, source) pairs that do not build with the headers of
+    include before the solution's"""
+    c = Checker(cfg)
+    c.inc = [Path(include), *c.inc]
+
+    def one(p):
+        try:
+            c.build(p[0], Path(p[1]), sources.read(p[1]).replace("\r\n", "\n"))
+        except c.E.EquivError as e:
+            return p[1], " ".join(str(e).split())
+        return None
+
+    c.source.cl_env(c.rt)  # once, before the threads
+    with ThreadPoolExecutor(jobs) as ex:
+        return [x for x in ex.map(one, pairs) if x]
+
+
 def asked(lines):
     """the (entry, source) pairs of JSON lines, each when it is asked for (prove_many's queue)"""
     for ln in lines:

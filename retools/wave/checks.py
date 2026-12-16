@@ -7,9 +7,10 @@ graph_proven entry, the linked code it was made of and the facts of the database
 import json
 import time
 from collections import Counter
+from pathlib import Path
 
 from retools.wave import link, registry, sources
-from retools.wave.checker import JOBS, Checker, prove_many
+from retools.wave.checker import JOBS, Checker, prove_many, unbuilt
 from retools.wave.config import WaveError, rows, sha256, write_rows
 
 TRY_JOBS, TRY_BUDGET = 4, 60  # a writer's check, beside the other writers': the dispatcher's has JOBS and the full budget
@@ -112,6 +113,29 @@ def verify(cfg, wave, jobs=JOBS, only=()):
         for x in twice:
             print(f"unmatched {x}: replaced by more than one source file (only {src[x][0].name} checked)")
     return false
+
+
+def under_headers(cfg, wave, jobs=JOBS):
+    """the solution's own sources that include a header the wave changes, compiled with the wave's copy: what a landing
+    would break - a name two headers have, a field renamed. Printed; True: nothing"""
+    own = cfg.have_wave(wave) / "include"
+    moved = {str(p.resolve()) for p in own.rglob("*.h*") if (q := cfg.include / p.relative_to(own)).is_file()
+             and sources.read(q) != sources.read(p)}
+    pairs = []
+    for f in sorted(cfg.src.rglob("*.cpp")):
+        if "unproven" in f.parts:
+            continue
+        text = sources.read(f)
+        if not any(str(Path(h).resolve()) in moved for h in sources.headers_of(text, [own, cfg.include]).values()):
+            continue
+        entries = [ea for ea, _ in sources.replacements(text, cfg.naming)]
+        if entries:
+            pairs.append((min(entries), f))
+    bad = unbuilt(cfg, pairs, own, jobs) if pairs else []
+    print(f"{len(pairs)} source(s) of the solution include a header the wave changes: {len(bad)} do not build with it")
+    for f, why in bad:
+        print(f"  {cfg.rel(f)}: {why[:300]}")
+    return not bad
 
 
 def inputs_path(cfg):
