@@ -161,9 +161,11 @@ class Packets:
         for k, lo, hi in reversed(gaps):
             if not any(lo <= to < hi for to in cases):
                 continue  # (padding, a table)
-            n = sum(1 for _ in disassembler().disasm(self.img.read(lo, hi - lo), lo))
-            body = [ln for ln in self.b.call("dis", at=f"0x{lo:08x}", count=n)["text"].splitlines()
-                    if not (m := LINE.match(ln)) or lo <= int(m.group(1), 16) < hi]
+            body = self.span(lo, hi)
+            if not any(map(LINE.match, body)):  # bytes the database never disassembled: now it does
+                for to in sorted(t for t in cases if lo <= t < hi):
+                    self.b.call("code", at=f"0x{to:08x}")
+                body = self.span(lo, hi)
             at = k - 1 if lines[k - 1].startswith("LAB_") else k
             lines[at:at] = body
             whole = False
@@ -176,6 +178,20 @@ class Packets:
                 out.append("; case " + ", ".join(map(str, cases[int(m.group(1), 16)])) + " of the table:")
             out.append(ln)
         return "\n".join(out), True
+
+    def span(self, lo, hi):
+        """the listing's lines of the instructions at lo..hi, their labels with them"""
+        n = sum(1 for _ in disassembler().disasm(self.img.read(lo, hi - lo), lo))
+        out, label = [], []
+        for ln in self.b.call("dis", at=f"0x{lo:08x}", count=n)["text"].splitlines():
+            m = LINE.match(ln)
+            if not m:
+                label.append(ln)
+                continue
+            if lo <= int(m.group(1), 16) < hi:
+                out += label + [ln]
+            label = []
+        return out
 
     def function(self, addr, size, refs, pseudocode=True):
         """a function's section; the addresses its listing names are counted into refs"""
