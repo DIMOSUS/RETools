@@ -11,6 +11,7 @@ from retools.wave.image import Image, disassembler
 
 UNRESOLVED = re.compile(r'"([^"]*?)" \((\?[^)\s]+)\)')
 ALIAS = re.compile(r"/ALTERNATENAME:(\S+?)=L([0-9a-f]{8})")
+DEEP = 8  # calls between a replacement and the data it may share with a callee: more as more callees are C++ too
 TYPE_INFO = "??_7type_info@@6B@"
 PUBLIC = re.compile(r"^PUBLIC (L[0-9a-f]{8})\s*$", re.M)
 
@@ -149,6 +150,14 @@ class CallTree:
                         continue
                     if target is not None:
                         calls.add(target)
+                    o = ins.operands[0]
+                    if o.type == x86.X86_OP_MEM and o.mem.index and o.mem.scale == 4 and not o.mem.base:  # a switch
+                        table = o.mem.disp & 0xFFFFFFFF
+                        for k in range(256):
+                            to = self.img.dword(table + 4 * k)
+                            if not within(to, self.code) or to in self.starts:
+                                break
+                            todo.append(to)
                     break
                 if m.startswith("j") or m.startswith("loop"):
                     if target is not None and target not in self.starts:
@@ -176,7 +185,7 @@ class CallTree:
 def deep_references(cfg):
     """sort build/Release.log's <P>L5 reports (a replacement uses the program's data that neither the original nor its
     direct callees touch). That check looks one call deep, and a source that calls or inlines a deeper callee's C++
-    trips it: a report whose data the original reaches at depth 1..4 becomes a row of refcheck_reviewed.tsv saying so.
+    trips it: a report whose data the original reaches within DEEP calls becomes a row of refcheck_reviewed.tsv saying so.
     The rest is printed, to be read by hand. True: nothing was left"""
     code = cfg.naming.code + "L5"
     made = cfg.gen / cfg.naming.driver_json
@@ -189,13 +198,15 @@ def deep_references(cfg):
         sources.read(cfg.sol / "build" / "Release.log"))})
     found, rest = [], []
     for a, x in reports:
-        d = tree.depth(a, x)
+        d = tree.depth(a, x, limit=DEEP)
         if d is None:
             rest.append((a, x))
         else:
             found.append(f"{a:08x}\t{code}\t{x:08x}\tThe original reaches it through its callees at depth {d}; the source "
                          f"calls or inlines that callee's work directly (the wave's check or review accepted the function).")
     print(f"{len(reports)} reports; {len(found)} reached deeper; {len(rest)} not reached")
+    have = {ln.rpartition("\t")[0] for ln in sources.read(reviewed).splitlines()} if reviewed.exists() else set()
+    found = [r for r in found if r.rpartition("\t")[0] not in have]
     if found:
         with open(reviewed, "a", encoding="utf-8", newline="\n") as f:
             f.write("".join(r + "\n" for r in found))

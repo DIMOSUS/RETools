@@ -484,6 +484,8 @@ class Batches(unittest.TestCase):
     def test_compact(self):
         text = ("run:\n  0x00401000  8b442404    MOV EAX,dword ptr [ESP + 0x4]  ; FUN_00402000\nLAB_00401004:\n"
                 "  0x10001004  d9442404    FLD float ptr [ESP + 0x4]\nx ::override:: y\n")
+        gap = "  0x00401000  55  PUSH EBP\n  0x00401001  ffe0  JMP EAX\nLAB_00401010:\n  0x00401010  c3  RET\n"
+        self.assertEqual(packets.holes(gap), [(3, 0x401003, 0x401010)])
         self.assertEqual(packets.compact(text), "run:\n401000 MOV EAX,[ESP + 0x4]\nL401004:\n"
                                                 "10001004 FLD float [ESP + 0x4]")
 

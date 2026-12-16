@@ -19,7 +19,7 @@ from pathlib import Path
 from retools.wave import eh, sources
 from retools.wave.admit import record_base
 from retools.wave.config import WaveError, rows, sha256
-from retools.wave.image import Image, after_call
+from retools.wave.image import Image, after_call, disassembler
 
 PART = 48000  # characters a part holds: one read
 CLASSES, REVIEW_CLASSES = 26000, 40000  # characters of class definitions a packet carries
@@ -49,6 +49,24 @@ def compact(listing):
         elif "::override::" not in ln:
             out.append(re.sub(r"^LAB_(?:00)?", "L", ln))
     return "\n".join(out)
+
+
+LINE = re.compile(r"^\s+0x([0-9a-f]{8})\s+([0-9a-f]+)\s")
+TABLE = re.compile(r"JMP dword ptr \[\w+\*0x4 \+ 0x([0-9a-f]+)\]")
+
+
+def holes(listing):
+    """[(index of the line after it, start, end)] of the addresses a function's listing leaves out between two of its
+    instructions: the bodies of a switch whose cases the database did not follow"""
+    out, end = [], None
+    for k, ln in enumerate(listing.splitlines()):
+        m = LINE.match(ln)
+        if m:
+            at = int(m.group(1), 16)
+            if end is not None and at > end:
+                out.append((k, end, at))
+            end = at + len(m.group(2)) // 2
+    return out
 
 
 def groups_by_size(items, size, groups):
@@ -124,11 +142,46 @@ class Packets:
             fn and int(fn["entry"], 16) == ea)
 
     # ---- one function
+    def listing(self, addr):
+        """(a function's whole listing, whether the database's leaves out code): the bodies of a switch's cases it does
+        not follow are put in where they lie, each case named at its label"""
+        text = self.b.call("dis", at=addr, count=0)["text"]
+        lines, whole, cases = text.splitlines(), True, {}
+        gaps, tables = holes(text), [int(m.group(1), 16) for m in TABLE.finditer(text)]
+        ends = [int(m.group(1), 16) + len(m.group(2)) // 2 for ln in lines if (m := LINE.match(ln))]
+        after = [t for t in tables if ends and t > ends[-1]]
+        if after:  # cases behind the last instruction the database has: up to the table, which follows the code
+            gaps.append((len(lines), ends[-1], min(after)))
+        for table in tables:
+            for k in range(256):
+                to = self.img.dword(table + 4 * k)
+                if not any(lo <= to < hi for _, lo, hi in gaps) and f"0x{to:08x}  " not in text:
+                    break
+                cases.setdefault(to, []).append(k)
+        for k, lo, hi in reversed(gaps):
+            if not any(lo <= to < hi for to in cases):
+                continue  # (padding, a table)
+            n = sum(1 for _ in disassembler().disasm(self.img.read(lo, hi - lo), lo))
+            body = [ln for ln in self.b.call("dis", at=f"0x{lo:08x}", count=n)["text"].splitlines()
+                    if not (m := LINE.match(ln)) or lo <= int(m.group(1), 16) < hi]
+            at = k - 1 if lines[k - 1].startswith("LAB_") else k
+            lines[at:at] = body
+            whole = False
+        if whole:
+            return text, False
+        out = []
+        for ln in lines:
+            m = LINE.match(ln)
+            if m and int(m.group(1), 16) in cases:
+                out.append("; case " + ", ".join(map(str, cases[int(m.group(1), 16)])) + " of the table:")
+            out.append(ln)
+        return "\n".join(out), True
+
     def function(self, addr, size, refs, pseudocode=True):
         """a function's section; the addresses its listing names are counted into refs"""
         ea = int(addr, 16)
         abi = self.b.call("abi", at=addr)
-        listing = self.b.call("dis", at=addr, count=0)["text"]
+        listing, filled = self.listing(addr)
         for a in re.findall(r"0x([0-9a-f]{6,8})\b", "\n".join(x[36:] for x in listing.splitlines())):
             v = int(a, 16)
             if v in self.img and not ea <= v < ea + size:
@@ -148,6 +201,8 @@ class Packets:
         fr = eh.frame_text(self.img, listing, self.name, self.cfg.call_trace, self.throw, self.encoding)
         if fr:
             head.append("Frame: " + fr)
+        if filled:
+            head.append("The database does not follow this switch: its cases are in the listing, not in the pseudocode.")
         out = "\n".join(head) + f"\n\n```asm\n{compact(listing)}\n```\n"
         if not pseudocode:
             return out
