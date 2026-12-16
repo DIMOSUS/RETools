@@ -192,7 +192,9 @@ def deep_references(cfg):
     other = json.loads(made.read_text(encoding="utf-8")).get("refcheck_reviewed") if made.exists() else None
     reviewed = cfg.sol / (other or "refcheck_reviewed.tsv")
     from retools.wave.select import inventory
-    tree = CallTree(Image(cfg.binary), set(inventory(cfg)))
+    # the exported functions the database still has: one merged into another since the export is part of that one
+    now = {int(e[0], 16) for e in cfg.bridge().call("funclist")}
+    tree = CallTree(Image(cfg.binary), set(inventory(cfg)) & now)
     reports = sorted({(int(a, 16), int(x, 16)) for a, x in re.findall(
         rf"error {code}: (0x[0-9a-f]+) \(.*?\): uses game data at (0x[0-9a-f]+)",
         sources.read(cfg.sol / "build" / "Release.log"))})
