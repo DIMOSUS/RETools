@@ -16,12 +16,10 @@ import argparse
 import difflib
 import hashlib
 import json
-import os
 import re
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import time
 
 ROOT = Path(__file__).resolve().parent

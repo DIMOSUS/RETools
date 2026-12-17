@@ -20,7 +20,6 @@ import time
 from pathlib import Path
 
 from unicorn import UC_HOOK_CODE
-from unicorn import x86_const as X
 
 import equiv_boundary as B
 import equiv_inputs as I

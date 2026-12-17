@@ -132,7 +132,6 @@ class JournalElsewhere(Elsewhere):
         self.assertEqual([p.name for p in self.res.existing("replayed")],
                          ["game_db_types.h", "game_db.csv", "game_db_signatures.csv", "game_db_callsites.csv"])
         self.assertEqual(rt.journal_set({"journal": str(self.journal)}), self.res.existing("replayed"))
-        cfg = {"name": "demo", "journal": str(self.journal)}
         self.assertEqual(R.of(self.res), self.res)
 
     def test_the_checkers_read_the_journal_not_the_decoys(self):

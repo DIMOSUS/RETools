@@ -77,10 +77,6 @@ class Naming:
         """the define a source that defines the function at ea gets (the header then leaves its declaration out)"""
         return f"{self.prefix}_SELF_{ea:08x}"
 
-    @property
-    def self_prefix(self):
-        return f"{self.prefix}_SELF_"
-
     def replace_re(self):
         """REPLACE lines: group 1 the address (hex digits)"""
         return re.compile(r"^\s*" + self.replace + r"\s*\(\s*0x([0-9A-Fa-f]{1,8})\s*,", re.M)

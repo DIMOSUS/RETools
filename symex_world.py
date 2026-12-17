@@ -208,9 +208,6 @@ class World:
         import z3
         return z3.BitVecVal(a + (v - lo), 32)
 
-    def has_b(self):
-        return self.new is not None or self.code is not None
-
     def spec(self):
         if self.entry not in self.protos:
             raise OutOfScope("no prototype in the journal")

@@ -663,7 +663,7 @@ class Induction:
         (base + off, off within a page) is a memory slot; its candidates - equal to its value at the arrival (a
         term over the input: what the loop does not write), to a slot or memory slot holding the same value at the
         arrival (a load one side hoisted, the other repeats). Once per memory slot; True when any was added"""
-        x_, g_, t_ = {"A": xa, "B": xb}, {"A": ga, "B": gb}, {"A": ta, "B": tb}
+        g_ = {"A": ga, "B": gb}
         words = [s for s in slots["A"] + slots["B"] if s.size == 4 and s not in pins]
         gvals = {s: s.value(g_[s.side]) for s in words}
         new = []

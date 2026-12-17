@@ -5,7 +5,6 @@ must still run, and the function must be seen entered.
     .venv\\Scripts\\python.exe tests\\collector_exceptions.py
 Exit 0 - both architectures behave as without the collector.
 """
-import os
 import re
 import struct
 import subprocess

@@ -158,7 +158,6 @@ class Matched(Solution):
 
     def test_the_proof_is_held_to_its_shipped_text(self):
         """the record's object is of the shipped text: the source as it is compiles to another (5 of 39 such copies stayed)"""
-        src = self.round / "src" / f"{TAG}.cpp"
         asked = []
 
         def compile_object(body, deps, ea, version=None):

@@ -1321,7 +1321,6 @@ class ByParts(unittest.TestCase):
     def test_the_rest_walks_only_its_way(self):
         """a branch on the word that the part's values cannot take is dropped - only when Z3 shows it empty; a condition with
         a free other input stays both ways"""
-        import types
         ex = es.Exec.__new__(es.Exec)
         ex.solver, ex.reach = es.Solver(), None
         es.PART[0] = ("arg.4", "rest", 2)
@@ -1543,7 +1542,7 @@ class TrapAny(unittest.TestCase):
         return s
 
     def test_b_may_fault_where_a_surely_does(self):
-        solver = es.Solver(prog_ms=2000) if False else es.Solver()
+        solver = es.Solver()
         d, n, c = es.sym(1, "d"), es.sym(1, "n"), es.const(1, 1)
         a = self.trap(TRAP_DIV=es.zext(d, 8))
         b = es.State("B")

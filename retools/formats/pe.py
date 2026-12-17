@@ -60,10 +60,6 @@ class PeLayout:
     sections: tuple
 
     @property
-    def optional_offset(self):
-        return self.pe_offset + 24
-
-    @property
     def is_pe32(self):
         return self.has_mz and self.has_pe_signature and self.magic == PE32
 

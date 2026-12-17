@@ -64,7 +64,7 @@ BANNED = [
     (re.compile(r"\b(code_seg|data_seg|const_seg|bss_seg|allocate)\b"), "a section directive"),
     (re.compile(r"\b__declspec\s*\(\s*(naked|allocate|selectany)"), "__declspec(naked/allocate/selectany)"),
 ]
-from retools.rewrite.link import ADDR, EH_PREFIXES, find_function  # noqa: E402 (the address a name carries)
+from retools.rewrite.link import ADDR, find_function  # noqa: E402 (the address a name carries)
 
 
 # the one include allowed: the database's types and the program's declarations (rt header --cxx03), and the

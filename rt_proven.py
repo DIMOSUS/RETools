@@ -26,7 +26,7 @@ from pathlib import Path
 
 from retools.core import abi, resources, snapshot
 from retools.core.naming import Naming
-from retools.rewrite import admission, legacy_records, ownership
+from retools.rewrite import legacy_records, ownership
 
 DIR = "proven"
 NAMING = None  # the solution's names the source texts are shipped with when shipped_body is given no solution (use())

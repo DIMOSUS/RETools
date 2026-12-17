@@ -57,7 +57,7 @@ def imports(rva, dlls):
     RVA}, (IAT rva, size)); one descriptor per dll, the ILT and IAT lists alike (as on disk before binding)"""
     n = len(dlls)
     desc_size = 20 * (n + 1)
-    lists, strings, slots = [], bytearray(), {}
+    strings, slots = bytearray(), {}
     list_words = sum(len(v) + 1 for v in dlls.values())
     ilt_at = rva + desc_size
     iat_at = ilt_at + 4 * list_words

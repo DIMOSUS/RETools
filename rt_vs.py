@@ -29,7 +29,6 @@ import bisect
 import hashlib
 import json
 import re
-import shutil
 import struct
 import sys
 from pathlib import Path
