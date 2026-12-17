@@ -204,15 +204,18 @@ def _save(path, lines):
 
 
 def rebind(cfg, apply=False, jobs=JOBS):
-    """the graph_proven records whose bound headers changed, bound to the headers as they are now: the proof still holds
-    (renew: the same code) or was made again. One that does not prove is left as it was and listed. True: none was"""
+    """every graph_proven record bound to the headers as they are now: its proof still holds (renew: the same code and
+    facts - a prototype of a callee may have changed though no header did) or was made again. One that does not prove is
+    left as it was and listed; one the checker never proved here (no inputs kept) and no header change reaches is left
+    alone. True: none was"""
     path = registry.records_path(cfg)
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     todo, bound, failed = {}, 0, 0
+    kept = {r["entry"] for r in rows(inputs_path(cfg))}
     for i, ln in enumerate(lines):
         r = json.loads(ln) if ln.strip() else {}
         b = r.get("proof_binding") or {}
-        if r.get("status") != "graph_proven" or all(
+        if r.get("status") != "graph_proven" or r["entry"] not in kept and all(
                 (cfg.sol / h).is_file() and sha256(cfg.sol / h) == d for h, d in (b.get("headers") or {}).items()):
             continue
         if sha256(cfg.sol / b["source"]) != b["source_sha256"]:
@@ -221,7 +224,7 @@ def rebind(cfg, apply=False, jobs=JOBS):
             continue
         todo[int(r["entry"], 16)] = (i, r)
     if not todo:
-        print(f"{failed} left" if failed else "no record binds a header that changed")
+        print(f"{failed} left" if failed else "no proof to bind again")
         return not failed
     got = renew(cfg, [(ea, cfg.sol / r["proof_binding"]["source"]) for ea, (_, r) in todo.items()], jobs)
     for ea, (i, r) in todo.items():
