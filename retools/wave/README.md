@@ -67,7 +67,10 @@ each key.
 ```
 
 The names in the sources (`<P>_REPLACE`, the namespace, the driver) come from the solution's `gen/solution.json`.
-`guide` is the project's own page for the agents: helpers it has, house rules. `pending` writes
+`release_check` passes on exit code 0, and when it prints JSON objects (each with a `"verdict"`, one document or one
+per line, other lines around them being diagnostics) only if every verdict, those of its `"checks"` too, is `"passed"`;
+a report that is empty, cut off or malformed fails. `"report": "json"` requires such a report, `"report": "exit"` lets
+the exit code alone decide. `guide` is the project's own page for the agents: helpers it has, house rules. `pending` writes
 `gen/<p>_pending.props`, which the project file must import (the command says how).
 
 ## What was learned
