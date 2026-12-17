@@ -173,15 +173,29 @@ class Settings(Solution):
 
     def test_release_check(self):
         from retools.wave import flow
-        prog = self.write("say.py", "import sys\nprint('{\"verdict\": \"' + sys.argv[1] + '\"}')\n")
-        for said, ok in (("passed", True), ("failed", False)):
-            c = self.config({"release_check": ["{python}", str(prog), said]})
-            (self.sol / "build").mkdir(exist_ok=True)
-            if ok:
-                self.assertIn("1 passed, 0 other", quiet(flow.release_check, c, "w1")[1])
-            else:
-                with self.assertRaises(WaveError):
-                    quiet(flow.release_check, c, "w1")
+        prog = self.write("say.py", "import sys\nsys.stdout.write(open(sys.argv[1]).read())\nsys.exit(int(sys.argv[2]))\n")
+        (self.sol / "build").mkdir(exist_ok=True)
+
+        def check(text, rc, report="json"):
+            said = self.write("said.txt", text)
+            c = self.config({"release_check": {"args": ["{python}", str(prog), str(said), str(rc)]}
+                             | ({"report": report} if report else {})})
+            return quiet(flow.release_check, c, "w1")[1]
+
+        doc = lambda v, *checks: json.dumps({"verdict": v, "checks": [{"check": "c", "verdict": x, "stdout": '"verdict":'
+                                                                       ' "passed"'} for x in checks]}, indent=2)
+        self.assertIn("exit 0, 3 passed, 0 other", check(f"starting\n{doc('passed', 'passed', 'passed')}\ndone\n", 0))
+        self.assertIn("2 passed", check('{"verdict": "passed"}\nnote\n{"verdict":"passed"}\n', 0))
+        self.assertIn("exit 0", check('{"verdict": "failed"}\n', 0, None))  # the exit code alone
+        for text, rc in ((doc("failed"), 0), (doc("passed", "timed_out"), 0), (doc("passed"), 1), ("", 0),
+                         ("no report\n", 0), (doc("passed", "passed")[:-20], 0), ('{"verdict": "passed",}\n', 0),
+                         ('{"checks": []}\n', 0), ('{"verdict": "passed"}\n{"verdict": "pa', 0)):
+            with self.subTest(text=text, rc=rc), self.assertRaises(WaveError):
+                check(text, rc)
+        with self.assertRaises(WaveError):
+            check("", 1, None)
+        with self.assertRaisesRegex(WaveError, "report 'xml'"):
+            check("", 0, "xml")
 
     def test_command_line(self):
         a = cli.parser().parse_args(["--solution", "x", "try", "w1", "3", "0x401000"])

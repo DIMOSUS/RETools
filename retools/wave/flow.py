@@ -2,6 +2,7 @@
 call sites the wave's types reach, every source from scratch, name conflicts, the reviewers' packets) and land
 (admission, proofs again under changed headers, the build with its usual repairs, the project's checks, the registry,
 names, the smoke test) - stopping at the first step that fails. The agents themselves are started by the dispatcher."""
+import json
 import re
 import subprocess
 import sys
@@ -79,6 +80,25 @@ def build(cfg):
     raise WaveError(f"the build failed: {log}")
 
 
+def reports(text):
+    """the JSON objects of a check's output, each begun at the start of a line; the lines between them are diagnostics.
+    WaveError: none, one that does not parse (cut off, malformed) or one without a verdict"""
+    dec, out, at = json.JSONDecoder(), [], 0
+    for m in re.finditer(r"^[ \t]*\{", text, re.M):
+        if m.start() < at:
+            continue
+        try:
+            obj, at = dec.raw_decode(text, m.end() - 1)
+        except json.JSONDecodeError as e:
+            raise WaveError(f"the release check's report does not parse: {e}") from None
+        if not isinstance(obj.get("verdict"), str):
+            raise WaveError("the release check's report has no verdict")
+        out.append(obj)
+    if not out:
+        raise WaveError("the release check printed no report")
+    return out
+
+
 def release_check(cfg, wave):
     c = cfg.argv("release_check", wave)
     if c is None:
@@ -87,10 +107,20 @@ def release_check(cfg, wave):
     out = cfg.sol / "build" / f"{wave}_release_check.log"
     with open(out, "w", encoding="utf-8") as f:
         rc = run(cfg, *c, stdout=f)
-    said = re.findall(r'"verdict": "([a-z_]+)"', sources.read(out))
-    bad = [v for v in said if v != "passed"]
-    print((f"release check: {len(said) - len(bad)} passed, {len(bad)} other" if said else f"release check: exit {rc}")
-          + f" ({cfg.rel(out)})")
+    s = cfg.settings["release_check"]
+    if not (isinstance(s, dict) and s.get("report") == "json"):
+        print(f"release check: exit {rc} ({cfg.rel(out)})")
+        if rc:
+            raise WaveError("the release check did not pass")
+        return
+    try:
+        said = reports(sources.read(out))
+    except WaveError as e:
+        raise WaveError(f"{e} ({cfg.rel(out)})") from None
+    every = [r["verdict"] for r in said] + [x.get("verdict") for r in said for x in r.get("checks") or []
+                                            if isinstance(x, dict)]
+    bad = [v for v in every if v != "passed"]
+    print(f"release check: exit {rc}, {len(every) - len(bad)} passed, {len(bad)} other ({cfg.rel(out)})")
     if rc or bad:
         raise WaveError("the release check did not pass")
 
