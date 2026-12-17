@@ -43,6 +43,10 @@ checkers --------/        |
 - `retools` holds the shared libraries the top-level tools are built on; the wave pipeline and a few helpers also call the
   equivalence checkers (`equiv_static`, `equiv_source`, `rt_equiv`). `build_refcheck.py` lives outside the package because it
   needs capstone.
+- The static and symbolic checkers read the program through one model, `equiv_model` (the PE image, the prototypes and their
+  conventions); the symbolic engine (`symex_*`) does not import the static checker. The files of `rt_proven.TOOL_FILES` are the
+  checker's identity (`tool_sha256` on every verdict); `tests/tool_files_test.py` keeps that list equal to what the checker
+  imports, and `tests/rules_test.py` pins the source of every proof rule and of the core places the rules rest on.
 - Ghidra and the JDK live in `tools\` (not in git); `tools\netkit` and `tools\ilspycmd` are built by `setup.cmd --net`.
 
 ## Sessions sharing a checkout (`git_lock.py`)
