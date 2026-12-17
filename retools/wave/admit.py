@@ -16,24 +16,31 @@ from retools.wave.config import WaveError, rows, sha256, write_rows
 ITEM = re.compile(r'^[ \t]*<ClCompile Include="([^"]+)".*$', re.M)
 
 
-def accepted_reviews(wave):
-    """{(entry, source SHA-256): review line} of review_<k>.jsonl lines accepted without a finding, in the order of k;
-    another reviewer's for the same source becomes a second pass ("more"). Keyed by the source too: a first pass of
-    an older source must not hide the review of the source as it is now"""
-    out = {}
+def review_lines(wave):
+    """({(entry, source SHA-256): review line} accepted without a finding, {(entry, source SHA-256): [reviewer]} with
+    a finding or another outcome) of review_<k>.jsonl, in the order of k. Keyed by the source: a review of an older
+    source neither hides nor blocks the review of the source as it is now; only a new source lifts a finding"""
+    out, found = {}, {}
     k_of = lambda p: p.stem.split("_", 1)[1]
     for p in sorted(wave.glob("review_*.jsonl"), key=lambda p: (not k_of(p).isdigit(), int(k_of(p)) if k_of(p).isdigit()
                                                                 else 0, k_of(p))):
         for r in rows(p):
+            key = (r["addr"], r["source_sha256"])
             if r.get("outcome") != "accepted" or r.get("findings"):
+                found.setdefault(key, []).append(f"reviewer {k_of(p)}")
                 continue
             r |= {"reviewer": f"wave {wave.name} reviewer {k_of(p)}", "file": p}
-            key = (r["addr"], r["source_sha256"])
             if key in out:
                 out[key].setdefault("more", []).append(r)
             else:
                 out[key] = r
-    return out
+    return {k: r for k, r in out.items() if k not in found}, found
+
+
+def accepted_reviews(wave):
+    """{(entry, source SHA-256): review line} accepted without a finding while no reviewer of the same source has one;
+    another reviewer's acceptance becomes a second pass ("more")"""
+    return review_lines(wave)[0]
 
 
 def add_to_project(cfg, rels):
@@ -70,8 +77,10 @@ def review_copy(cfg, path, wave_name):
     return cfg.rel(dest)
 
 
-def choose(cfg, wave, verdicts, reviews):
-    """([(source, destination, its verdict rows)], done) of what may go in; what stays is printed with its reason"""
+def choose(cfg, wave, verdicts, reviews, findings=None):
+    """([(source, destination, its verdict rows)], done) of what may go in; what stays is printed with its reason.
+    findings: {(entry, source SHA-256): [reviewer]} of the reviews that did not accept it"""
+    findings = findings or {}
     done = sources.replaced(cfg.naming, cfg.src)
     recorded = {int(r["entry"], 16) for r in rows(registry.records_path(cfg)) if r.get("status") != "partial"}
     framed = buildplan.framed(cfg.sol)
@@ -84,6 +93,10 @@ def choose(cfg, wave, verdicts, reviews):
         why, eas = None, {int(r["addr"], 16) for r in rs}
         if not src.is_relative_to(src_dir):
             why = "not a source of this wave"
+        elif any((r["addr"], r["source_sha256"]) in findings for r in rs):
+            why = "a review's finding stands: " + ", ".join(
+                f"{r['addr']} ({', '.join(findings[r['addr'], r['source_sha256']])})" for r in rs
+                if (r["addr"], r["source_sha256"]) in findings)
         elif not all(map(ok, rs)):
             why = "not every entry proven or accepted in review: " + ", ".join(
                 f"{r['addr']} {r['verdict']}" for r in rs if not ok(r))
@@ -166,8 +179,8 @@ def admit(cfg, wave_name, dry=False, take_headers=False, force_headers=False):
     wave = cfg.have_wave(wave_name)
     if not (wave / "verdicts.jsonl").exists():
         raise WaveError(f"no {wave / 'verdicts.jsonl'}: rt wave check {wave_name} first")
-    reviews = accepted_reviews(wave)
-    chosen = choose(cfg, wave, rows(wave / "verdicts.jsonl"), reviews)
+    reviews, findings = review_lines(wave)
+    chosen = choose(cfg, wave, rows(wave / "verdicts.jsonl"), reviews, findings)
     copy, changed = wave_headers(cfg, wave, chosen, take_headers)
     for rel, users in changed:
         print(f"include/{rel}: the wave changes an existing header; "

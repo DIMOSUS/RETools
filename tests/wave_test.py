@@ -562,13 +562,13 @@ class Admission(Solution):
     def verdicts(self, rows):
         config.write_rows(self.sol / "build/waves/w1/verdicts.jsonl", rows)
 
-    def review(self, k, outcome="accepted", findings=(), src=None):
+    def review(self, k, outcome="accepted", findings=(), src=None, sha=None):
         config.write_rows(self.sol / f"build/waves/w1/review_{k}.jsonl", [
-            {"addr": "0x00401040", "source_sha256": config.sha256(src or self.b), "outcome": outcome, "checked": "all",
-             "limitations": "none", "findings": list(findings)}])
+            {"addr": "0x00401040", "source_sha256": sha or config.sha256(src or self.b), "outcome": outcome,
+             "checked": "all", "limitations": "none", "findings": list(findings)}])
 
     def test_admit(self):
-        self.review(1, "follow_up", ["x"])
+        self.review(1, "follow_up", ["x"], sha="0" * 64)  # of an older text
         self.review(2)
         self.review(10)
         ok, said = quiet(admit.admit, self.cfg, "w1")
@@ -606,6 +606,30 @@ class Admission(Solution):
         self.b.write_text(self.b.read_text() + "// edited\n")
         self.verdicts([self.row("0x00401040", self.b, "not proven")])
         self.assertIn("0 file(s)", quiet(admit.admit, self.cfg, "w1", dry=True)[1])
+
+    def test_a_finding_is_not_lifted_by_another_acceptance(self):
+        for found, accepts in ((1, 2), (2, 1)):
+            for p in self.sol.glob("build/waves/w1/review_*.jsonl"):
+                p.unlink()
+            self.review(found, "follow_up", [{"what": "a store missing", "evidence": "0x401044"}])
+            self.review(accepts)
+            self.assertEqual(admit.accepted_reviews(self.cfg.wave("w1")), {})
+            said = quiet(admit.admit, self.cfg, "w1", dry=True)[1]
+            self.assertIn(f"clear.cpp: kept in the wave (a review's finding stands: 0x00401040 (reviewer {found}))", said)
+            self.assertIn("1 file(s)", said)
+        self.review(1, "accepted", [{"what": "x", "evidence": "y"}])  # accepted with a finding is a finding
+        self.review(2)
+        self.assertEqual(admit.accepted_reviews(self.cfg.wave("w1")), {})
+
+    def test_a_finding_on_an_older_text_does_not_block(self):
+        self.review(1, "follow_up", ["x"], sha="0" * 64)
+        self.review(2)
+        self.assertIn("2 file(s)", quiet(admit.admit, self.cfg, "w1", dry=True)[1])
+
+    def test_a_broken_review_line_stops_it(self):
+        (self.sol / "build/waves/w1/review_1.jsonl").write_text('{"addr": "0x00401040", "outcome": "acc')
+        with self.assertRaises(json.JSONDecodeError):
+            quiet(admit.admit, self.cfg, "w1", dry=True)
 
     def test_changed_after_the_check(self):
         self.a.write_text(SOURCE + "// edited\n")
