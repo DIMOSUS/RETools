@@ -1,7 +1,7 @@
 """A commit lock for sessions sharing one checkout, and a commit of only the named paths.
 
 Several agent sessions edit one working tree and share its index: a plain `git add` + `git commit` of one of them takes
-what another has staged. The rules (README, "Sessions sharing a checkout"): a session commits under the repository's
+what another has staged. The rules (docs/architecture.md, "Sessions sharing a checkout"): a session commits under the repository's
 lock, commits only its own paths and hunks through this script's temporary index, never stages into the shared index,
 and releases the lock when it is done with git.
 

@@ -1,4 +1,4 @@
-"""RETools for .NET / XNA / MonoGame games (rt net ..., rt xnb ...; see README.md, ".NET games").
+"""RETools for .NET / XNA / MonoGame games (rt net ..., rt xnb ...; see docs/dotnet.md).
 
     rt net setup                         install ilspycmd into tools/ilspycmd, build netkit into tools/netkit
     rt net info <asm>                    runtime, references, strong name, PDB, counts

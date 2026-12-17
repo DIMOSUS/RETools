@@ -19,7 +19,7 @@ reported only when that run differs too.
 Verdicts: counterexample (confirmed; the state) | proven (every path of both explored, nothing cut or approximated,
 no difference) | bounded (no difference found; a loop cut at --bound visits of an instruction, a budget reached, an
 approximation made: why) | unconfirmed (the solver's difference did not show concretely: a modelling gap, listed) |
-out of scope (why). Assumptions: README.md, "Symbolic equivalence"."""
+out of scope (why). Assumptions: docs/verification.md, "Symbolic equivalence"."""
 import json
 import struct
 import sys
