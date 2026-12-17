@@ -116,7 +116,7 @@ class EquivRun(unittest.TestCase):
 
 class EquivRunDatabase(EquivRun):
     """the database the run's live facts (resolve, blocks) come from: one state of it from before the first fact to
-    the record (R02 checkpoint: the guard began after resolve/blocks, and saw no write past the journals)"""
+    the record (the guard begins before resolve/blocks, and sees a write past the journals too)"""
 
     def test_a_write_past_the_journals_during_the_run_leaves_no_record(self):
         self.change = self.bridge.write  # rt apply without --journal, undo --force: the journals stay as they were
@@ -158,8 +158,8 @@ class CheckLinked(unittest.TestCase):
             if during:
                 during(bridge)
             return {"verdict": "proven", "seconds": 0}
-        # the image check_linked links B into: an object it sets the check's rule log on (review 09f60da: a None here
-        # failed with AttributeError before the engine's mock ran - the guards below were not tested)
+        # the image check_linked links B into: an object it sets the check's rule log on (a None here fails with
+        # AttributeError before the engine's mock runs - the guards below would go untested)
         img = types.SimpleNamespace(rule_log=None, literal_map=[])
         with mock.patch.object(equiv_static.Image, "with_code", staticmethod(lambda *a: img)), \
                 mock.patch.object(equiv_static, "check", check), \

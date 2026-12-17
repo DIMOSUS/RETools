@@ -717,8 +717,8 @@ def vsproj_equiv(out, cfg, b, rt, prog, replaceable, binary_sha256, left, taken=
     def audit_holds(ea, text, code, own, bridge):
         """the static audit (static_check) of the code linked now: clean, or the differences the round's reviewer
         approved for the record (its static_key2 - the same function, source and original, the same differences)
-        - None when it holds, else why not (review 349baac P2-10: a rerun on the snapshots alone took a record
-        verified in another context back to Release)"""
+        - None when it holds, else why not (a rerun on the snapshots alone must not take a record verified in another
+        context back to Release)"""
         import hashlib
         import static_check
         try:
@@ -829,7 +829,7 @@ def vsproj_equiv(out, cfg, b, rt, prog, replaceable, binary_sha256, left, taken=
         print(f"equivalent functions with unrun blocks proven on every path by equiv_static: {len(proven_partial)} "
               f"taken")
     # what a caller of the original may read beyond the prototype (equiv_contract: the program's code now) that the
-    # verdict did not compare (one of EQUIV_RULES 1 compared none of it - review 349baac P1-2): its snapshots prove
+    # verdict did not compare (one of EQUIV_RULES 1 compared none of it): its snapshots prove
     # nothing of it. Taken with a static proof of that very text (static_proofs.jsonl); else not here - the proven
     # step has it (match/proven_static.jsonl: Release when proven, Unproven when not)
     from retools.core import resources as _r
@@ -842,8 +842,7 @@ def vsproj_equiv(out, cfg, b, rt, prog, replaceable, binary_sha256, left, taken=
               f"{len(gaps) - len(gap_out)} proven statically, {len(gap_out)} left to the proven step"
               + "".join(f"\n    {ea:#010x}: {', '.join(gaps[ea])}" for ea in sorted(gap_out)))
     # a verdict Release takes is one of the judgement now: its static audit accepted (static_accepted), compared by
-    # EQUIV_RULES now, with the compiler now (review 349baac P2-9, P2-11: records of the waves before the audit and
-    # before 19b4731's fix, a cl update changing every function's code) - else, as a gap, unless a static proof of
+    # EQUIV_RULES now, with the compiler now (a cl update changes every function's code) - else, as a gap, unless a static proof of
     # that text holds: the proven step has it
     compiler_now = rt_proven.compiler_version(rt)
     unaudited = {ea: why for ea, why in ((ea, verdict_unaudited(r, compiler_now))
@@ -982,7 +981,7 @@ def contract_gaps(runs, specs, contract_of):
             out[ea] = ["no prototype of it in the journal" if spec is None else "its callers' contract is not known here"]
             continue
         v2 = r.get("equiv_rules", 1) >= 2
-        if v2 and r.get("prototype") != spec.prototype:  # review c2fd657 #3: what it covered is the prototype it
+        if v2 and r.get("prototype") != spec.prototype:  # what it covered is the prototype it
             # compared against (void -> int: EAX was not compared), not the one now - a verdict that recorded none
             # is held out too
             out[ea] = [f"compared against the prototype {r.get('prototype') or '(none recorded)'}, now "
@@ -1062,10 +1061,10 @@ def equiv_addresses(match_dir):
 
 def static_proofs(match_dir, out, binary_sha, compiler, journal, why=None, object_check=None):
     """{address: source sha256} of match/static_proofs.jsonl's proven records made in the solution's context now -
-    import_proven's (agreed R06 Q2: a partial coverage by snapshots proves nothing, the proof must hold for what is
+    import_proven's (a partial coverage by snapshots proves nothing, the proof must hold for what is
     built): the equiv_static.py of this RETools, the program (binary_sha), the compiler (its version), the project's
     journals (journal_sha256) and the headers by the compile's include manifest (deps: rt_proven.header_sha256 of
-    the solution `out`). A record lacking any of them promotes nothing (a static_proofs.py older than R06 recorded
+    the solution `out`). A record lacking any of them promotes nothing (an older static_proofs.py recorded
     the checker and the folders' sha256 only). why: a dict, {address: the reasons of its last proven record not
     taken}"""
     p = match_dir / "static_proofs.jsonl"
@@ -1424,7 +1423,7 @@ def import_ltcg(out, match_dir, replaceable, header_sha, skip, notes, keep_of=la
         decisions.append(admission.evaluate_admission(cand, Evidence("ltcg", ea, r.get("verdict"), r, str(v), line),
                                                       ctx))
     # an LTCG match is no proof of the object the solution builds (VS2005's cl /GL matched, the current cl builds it
-    # without /GL - review of ddaeaba #5, as src/matched: matched_by_proof): by_proof (proven_addresses: proven in
+    # without /GL - as src/matched: matched_by_proof): by_proof (proven_addresses: proven in
     # proven_static.jsonl) - a release goes to the proven step (refused), any other to Unproven with its glue
     if by_proof is not None:
         import dataclasses
@@ -1492,9 +1491,9 @@ UNPROVEN_SUBDIRS = buildplan.UNPROVEN_SUBDIRS  # src/unproven/<these>: not UNPRO
 
 
 LTCG_BUILT = ("matched with VS2005's cl /GL and /LTCG (rt match --ltcg), built by the solution's compiler without "
-              "/GL: its object is no proof - the proven step decides (review of ddaeaba #5)")
+              "/GL: its object is no proof - the proven step decides")
 MATCHED_BUILT = ("matched byte for byte with VS2005 (rt match), built by the solution's compiler: its object is no "
-                 "proof - the proven step decides (review 349baac P2-2)")
+                 "proof - the proven step decides")
 
 
 def partial_copies(partial, gone, match_dir):
@@ -1542,7 +1541,7 @@ def proven_addresses(match_dir):
 
 
 def matched_by_proof(out, match_dir, decisions):
-    """src/matched leaves Release (review 349baac P2-2: rt match matched VS2005's bytes, the solution's cl builds
+    """src/matched leaves Release (rt match matched VS2005's bytes, the solution's cl builds
     another object - some not proven on a register a caller reads): a function proven in
     match/proven_static.jsonl (proven_addresses), or whose record of this very source found no concrete difference
     (rt_proven.not_refuted: a policy decision; gen/matched_left.tsv tells the proven step), goes to the
@@ -1589,7 +1588,7 @@ def matched_by_proof(out, match_dir, decisions):
                 kind=d.kind if d.addr in to_proof else MATCHED_UNPROVEN["dir"],
                 reasons=(reason("matched-built-by-cl", MATCHED_BUILT if d.addr in to_proof else
                                 "matched byte for byte with VS2005 (rt match), built by the solution's compiler, not "
-                                "proven in proven_static.jsonl: Unproven (review 349baac P2-2)"),))
+                                "proven in proven_static.jsonl: Unproven"),))
     return to_proof, to_unproven
 
 
@@ -1711,7 +1710,7 @@ def import_matched(out, match_dir, replaceable, context=None, recheck=None, kind
         ref[ea] = f"{v}:{line}"
         verified_shas.setdefault(ea, set()).add(r["source_sha256"])
         # a copy kept is held by a record of its text only when that record is one Release admits (admits(r): None,
-        # else why not) - the gates on the latest record would hold an older copy otherwise (review of ddaeaba #4)
+        # else why not) - the gates on the latest record would hold an older copy otherwise
         if admits is None or admits(r) is None:
             by_text.setdefault(r["source_sha256"], []).append(r)
     copied = kept = changed = fixed = stale = 0

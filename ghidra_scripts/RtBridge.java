@@ -2218,7 +2218,7 @@ public class RtBridge extends GhidraScript {
    *  tail jumps, as an initializer that jumps into an update), the purge of the functions it jumps to with the
    *  stack depth at each jump added, when every one is known and they agree - the target's RET pops what is on the
    *  stack then: a jump at the entry's depth gives this one the target's purge, one after PUSH extra (POP EDX; PUSH
-   *  42; PUSH EDX; JMP G: depth -4) the target's 8 less 4 (review c9790a8). The hook of a replacement is made with
+   *  42; PUSH EDX; JMP G: depth -4) the target's 8 less 4. The hook of a replacement is made with
    *  it: ret 0 there left the caller's stack 4 bytes off */
   int retPurge(Function f) {
     Set<Long> rets = new HashSet<>();

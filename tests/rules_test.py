@@ -63,8 +63,8 @@ PINS = {
     "wrapper_follow": (2, "87de0abff6e4f4ca6c7614c7a66554bab687e129b10dae9f856c6ab008f88d8c"),
 }
 
-# the places of the core a rule's meaning rests on beyond its body (review of 7830d15, P3: a loosening edit there
-# changed no rule's version and failed no test): an edit of one is decided like a rule's - the version of the rules
+# the places of the core a rule's meaning rests on beyond its body (a loosening edit there would change no rule's
+# version and fail no test): an edit of one is decided like a rule's - the version of the rules
 # named (and UNSOUND, when it tightens) or a new pin here
 CORE = {
     "equiv_static.Exec.formats": (("va_format_size",),
@@ -250,7 +250,7 @@ class Accounting(unittest.TestCase):
             self.assertTrue(equiv_rules.on("x"))
 
     def test_a_removed_rule_is_revoked(self):
-        """review of 7830d15, P3: a rule taken out of RULESET (icall_no_edx) - what its proofs decided by it stands on
+        """a rule taken out of RULESET (icall_no_edx) - what its proofs decided by it stands on
         nothing: revoked, its fact's value too"""
         used = {"rule_version": equiv_static.RULES, "facts": [["rule", "gone", 1]]}
         self.assertIn("gone@1 removed", equiv_static.unsound(used))
@@ -258,15 +258,15 @@ class Accounting(unittest.TestCase):
 
     @mock.patch.dict(equiv_rules.RULESET, dummy("x", 2))
     def test_a_version_the_checker_does_not_know_is_revoked(self):
-        """review 349baac P3 / 09f60da #4: a development branch numbered literal_pair @1..@4 and main's squash took
-        the last as @1 - a record of the branch's @3 (or of a future checker's @3) is none of this checker's rules"""
+        """a development branch may number a rule past main's (literal_pair @1..@4 squashed to main's @1) - a record
+        of the branch's @3 (or of a future checker's @3) is none of this checker's rules"""
         rec = {"rule_version": equiv_static.RULES, "facts": [["rule", "x", 3]]}
         self.assertIn("x@3 is not this checker's (it knows @2)", equiv_static.unsound(rec))
         self.assertIsNone(equiv_static.unsound(dict(rec, facts=[["rule", "x", 2]])))
 
     def test_the_development_checkers_of_literal_pair_1_are_unsound(self):
-        """review 09f60da #4: the branch's literal_pair@1 (eb2ed28..19461ab, revoked by 9dc5456) has main's id; its
-        checkers by tool_sha256 (TOOL_FILES as checked out with LF and with CRLF - bee161df.. is the review's)"""
+        """a development branch's literal_pair@1 has main's id; its checkers are unsound by tool_sha256 (TOOL_FILES as
+        checked out with LF and with CRLF)"""
         rec = {"rule_version": 3, "facts": [["proto", 1], ["rule", "literal_pair", 1]],
                "tool_sha256": "bee161dfb112f5ed319a4094128a94931735569351eb7709cd9e910489aa407a"}
         with mock.patch.object(equiv_static, "UNSOUND_RULES", frozenset({1})):  # (rule 3 itself is revoked since 4)
@@ -312,7 +312,7 @@ class Accounting(unittest.TestCase):
                 self.assertIn(("rule", "x", 1), c.log.keys())
 
     def test_a_contract_worked_out_in_a_scan_keeps_the_prototypes_it_read(self):
-        """review of 7830d15, P2: H's readers first worked out inside reads_at_entry (a log of its own) - the
+        """H's readers first worked out inside reads_at_entry (a log of its own) - the
         prototypes Protos noted there go with H's memo (Protos notes into the scan's log too), so a later check that
         takes H's readers from the memo notes ("proto", H) as well"""
         import equiv_contract
@@ -400,7 +400,7 @@ class LiteralPair(unittest.TestCase):
         return es.add(es.sym(32, equiv_rules.literal_sym(lo)), es.const(32, off))
 
     def test_the_base_and_the_guard(self):
-        """@4 (review of 360966e): B's literal is a base symbol of its own, kept through any sum - an offset folded in
+        """@4: B's literal is a base symbol of its own, kept through any sum - an offset folded in
         past the literal is still its, found by the guard"""
         es = equiv_static
         pairs = [(0xEE000050, 0xEE000054, 0x500200)]
@@ -542,13 +542,13 @@ class PrintfBytes(unittest.TestCase):
         self.assertIsNone(f(b"%n"))
         self.assertIsNone(f(b"%zd"))
         self.assertIsNone(f(b"%"))
-        # review of 7830d15, P1: a size on %p takes the CRT's 64-bit integer path (8 bytes) - not known here
+        # a size on %p takes the CRT's 64-bit integer path (8 bytes) - not known here
         for x in (b"%I64p", b"%llp", b"%lp", b"%llc", b"%I64s", b"%hhd", b"%wd", b"%I32f", b"%hZ"):
             self.assertIsNone(f(x), x)
         self.assertEqual(f(b"%hd %ls %lf %Lf %I32x %wc"), 4 + 4 + 8 + 8 + 4 + 4)
 
     def test_a_reader_with_a_locale(self):
-        """review of 7830d15: _vscprintf_l(format, locale, va_list) - the argument before the va_list is the locale"""
+        """_vscprintf_l(format, locale, va_list) - the argument before the va_list is the locale"""
         r = "int __cdecl _vscprintf_l(char * f, _locale_t l, va_list a)"
         self.assertIsNone(equiv_rules.va_format_size("va_list", r, [b"%d"]))
 
@@ -559,7 +559,7 @@ class PrintfBytes(unittest.TestCase):
         self.assertIsNone(equiv_rules.va_format_size("va_list", r, [b"%d", None]))
         self.assertIsNone(equiv_rules.va_format_size("va_list", r.replace("_vsprintf_s", "Mine"), [b"%d"]))
         self.assertIsNone(equiv_rules.va_format_size("char *", r, [b"%d"]))
-        # review of 927806c, P2: vswprintf's format is wide - L"h%d" read as a narrow string is "h": no size
+        # vswprintf's format is wide - L"h%d" read as a narrow string is "h": no size
         w = "int __cdecl vswprintf(wchar_t * b, unsigned int n, const wchar_t * fmt, va_list a)"
         self.assertIsNone(equiv_rules.va_format_size("va_list", w, [b"h"]))
         self.assertIsNone(equiv_rules.va_format_size("va_list", w, [b"%d"]))

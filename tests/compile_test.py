@@ -106,7 +106,7 @@ class Receipt(unittest.TestCase):
         self.assertIn("/O2", b.compile.args)
         self.assertEqual(b.pointer, "_rt_r_0x00401000")
         self.assertEqual(equiv_source.code_of(text, 0x00401000, [d], {}, rt), (b.code, b.placed))
-        # a string literal of the source is known as one, whole (rt_equiv.same_literal: review 2737f4b); an array
+        # a string literal of the source is known as one, whole (rt_equiv.same_literal); an array
         # of the same bytes is not
         lit = text.replace("return a + 1;", 'static const char t[] = "AB\\0Y"; G_00402000("AB\\0X", t); return a;')
         lit = lit.replace('extern "C" int', 'extern "C" void __cdecl G_00402000(const char *, const char *);\n'
@@ -142,7 +142,7 @@ class Receipt(unittest.TestCase):
         with unittest.mock.patch("equiv_source.compile_result", side_effect=AssertionError("compiled again")):
             self.assertEqual(rt_proven.object_compiler(sol, rt)(body, ["include/rt_replace.h"], 0x00401000), got)
         # the options cl compiles with are in the key: another FLAGS or a _CL_ in the environment compiles again
-        # (external review of 09f60da, P1-2: a cached object of other options was taken as the one compiled now)
+        # (a cached object of other options is not the one compiled now)
         for patch in (unittest.mock.patch("equiv_source.FLAGS", __import__("equiv_source").FLAGS + " /DRT_OTHER=1"),
                       unittest.mock.patch.dict(os.environ, {"_CL_": "/DRT_OTHER=1"})):
             with patch, unittest.mock.patch("equiv_source.compile_result", side_effect=AssertionError("compiled")):
@@ -228,7 +228,7 @@ class ObjectCode(unittest.TestCase):
         self.assertNotEqual(self.sha(f, h.replace("0x00403000", "0x00403010")), self.sha(f, h))
 
     def test_ff_15_inside_other_instructions(self):
-        """review of 8865f87: MOV DL,0xFF; ADC EAX,offset g_a assembles to B2 FF 15 <g_a> - its field after FF 15,
+        """MOV DL,0xFF; ADC EAX,offset g_a assembles to B2 FF 15 <g_a> - its field after FF 15,
         but an ADC computing g_a's address, then a read of g_b next to it: another g_b, another object"""
         f = ('extern "C" __declspec(naked) int F_00401000()\n'
              '{\n\t__asm {\n\t\tmov dl, 0ffh\n\t\tadc eax, offset g_a\n\t\tmov eax, [eax + 4]\n\t\tret\n\t}\n}\n')
@@ -236,8 +236,8 @@ class ObjectCode(unittest.TestCase):
         self.assertNotEqual(self.sha(f, h % 1), self.sha(f, h % 9))
 
     def test_data_by_a_computed_address(self):
-        """review of 927806c, P1: g_a's address plus 4*i reads g_b, its neighbour in the section - another g_b is
-        another object (version 3 took g_a alone and gave both one hash); a named array the same"""
+        """g_a's address plus 4*i reads g_b, its neighbour in the section - another g_b is another object (not g_a
+        alone, one hash for both); a named array the same"""
         f = ('extern "C" int F_00401000(unsigned i)\n'
              '{\n\tif (i >= 2) return 0;\n\treturn *(volatile int *)((unsigned)&g_a + 4 * i);\n}\n')
         h = 'extern "C" { volatile int g_a = 7; volatile int g_b = %d; }\n'
@@ -259,7 +259,7 @@ class ObjectCode(unittest.TestCase):
         self.assertEqual(link.slot_extent(secs, syms, 3, 0, link.REL_DIR32, call, 3), (4, 8))
         self.assertIsNone(link.slot_extent(secs, syms, 2, 0, link.REL_DIR32, jmp, 3))  # no adapter jumps
         self.assertIsNone(link.slot_extent(secs, syms, 3, 0, link.REL_DIR32, mov, 3))  # a load: its value used
-        # review of 8865f87: FF 15 at the seam of MOV DL,0xFF and ADC EAX,imm32 - no CALL there
+        # FF 15 at the seam of MOV DL,0xFF and ADC EAX,imm32 - no CALL there
         self.assertIsNone(link.slot_extent(secs, syms, 3, 0, link.REL_DIR32, b"\xb2\xff\x15" + bytes(4), 3))
         self.assertIsNone(link.slot_extent(secs, syms, 3, 0, link.REL_DIR32, b"\x90\xff\x15" + bytes(4), 3))
         self.assertIsNone(link.slot_extent(secs, syms, 3, 4, link.REL_DIR32, call, 3))  # [B_target + 4]

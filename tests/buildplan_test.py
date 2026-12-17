@@ -264,7 +264,7 @@ class LayoutCheck(unittest.TestCase):
         self.check("struct SampleL_x00405280 {\n  char a;\n  struct { char x; double y; } in;  // +0x8\n  int z;  // +0x18\n};\n")
 
     def test_a_comma_list_is_counted(self):
-        with self.assertRaises(SystemExit):  # a struct with a list used to be skipped whole
+        with self.assertRaises(SystemExit):  # a struct with a list is checked, not skipped whole
             self.check("struct ModelL_x00405280 {\n  int a, b, *c, d[2];\n  int e;  // +0x20\n};\n")
         self.check("struct ModelL_x00405280 {\n  int a, b, *c, d[2];\n  int e;  // +0x14\n};\n")
 

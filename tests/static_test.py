@@ -493,13 +493,13 @@ class Frames(unittest.TestCase):
         self.assertEqual(es.at_site(p, self.Side(after="POP ECX"), 0).args, [(("stk", 4), 4)])
         with self.assertRaises(es.OutOfScope):
             es.at_site(p, self.Side(after="MOV EAX,ECX"), 0)
-        # review 349baac F-11 / 09f60da #1: a removal in parts is all of it - POP ECX; POP ECX is two words, ADD ESP,4;
-        # ADD ESP,8 three (the first alone undercounted: a word the callee reads left out of the call)
+        # a removal in parts is all of it - POP ECX; POP ECX is two words, ADD ESP,4; ADD ESP,8 three (the first
+        # alone undercounts: a word the callee reads left out of the call)
         self.assertEqual(len(es.at_site(p, self.Side(after=["POP ECX", "POP ECX", "MOV EAX,EDX"]), 0).args), 2)
         self.assertEqual(len(es.at_site(p, self.Side(after=["ADD ESP,0x4", "ADD ESP,0x8"]), 0).args), 3)
         self.assertEqual(len(es.at_site(p, self.Side(after=["ADD ESP,0x4", "POP ECX", "POP ESI"]), 0).args), 2)
         # CALL ...; ADD ESP,0x18; POP ECX; RET in a function that starts PUSH ECX: the POP is the local's
-        # when the word it pops is the entry's ECX untouched; any other word is an argument (review c2fd657 #1: PUSH
+        # when the word it pops is the entry's ECX untouched; any other word is an argument (PUSH
         # 2; PUSH 1; CALL V; ADD ESP,4; POP ECX; RET passes two), and so is a word not known
         ecx = lambda n: es.sym(32, "in.ECX")  # noqa: E731
         self.assertEqual(len(es.at_site(p, self.Side(after=["ADD ESP,0x8", "POP ECX", "RET"]), 0, ecx).args), 2)
@@ -644,7 +644,7 @@ class Contract(unittest.TestCase):
     def test_an_unknown_call_through_a_pointer_takes_no_edx(self):
         """indirect_edx (rule A, class_edx_caller.md): a call through a pointer with no prototype neither reads EDX nor
         keeps it, while no function whose address is taken reads EDX at its entry (the fact closed_world EDX-in); one
-        that does - the rule off, the call takes EDX (F's EDX in reviews 3151797 and 927806c: a false proof)"""
+        that does - the rule off, the call takes EDX (else F's EDX: a false proof)"""
         import equiv_contract
         import equiv_rules
         self.assertEqual(self.contract(bytes([0xFF, 0xD1]))["EDX"], frozenset())
@@ -731,7 +731,7 @@ class Contract(unittest.TestCase):
         c.log = es.FactLog()
         self.assertEqual(c.of(0x1000).read["EAX"], frozenset())
         self.assertIn(("rule", "noreturn_readers", 2), c.log.keys())
-        # review of 7830d15, P2: the flag on a function whose code reaches a RET (JZ to it) - no premise
+        # the flag on a function whose code reaches a RET (JZ to it) - no premise
         ret = self.Img(bytes([0x74, 0x01, 0xCC, 0xC3]).ljust(16, b"\x90") + call_f +
                        bytes([0x89, 0x05, 0, 0x50, 0, 0, 0xC3]))
         c = equiv_contract.Contracts(ret, Noreturn(), {0x1000, 0x1010}, self.Bridge({}))
@@ -1084,7 +1084,7 @@ class FloatRecursion(unittest.TestCase):
 
 
 class PartialGarbage(unittest.TestCase):
-    """B5 drops a value only when all of it is unwritten stack (review 39c2fc3): the original ANDs an unset local
+    """B5 drops a value only when all of it is unwritten stack: the original ANDs an unset local
     with 0x00ffffff and ORs 0x01000000 - its high byte is always 1; a replacement leaving 2 there differs, returned
     or stored through a pointer"""
     SOURCE = bytes.fromhex("83ec04" "8b0424" "25ffffff00" "0d00000001" "83c404" "c3")
@@ -1867,7 +1867,7 @@ class RegLanes(unittest.TestCase):
         b = self.B.replace(bytes.fromhex("80c503"), bytes.fromhex("80c504"))  # b += 4 on one side
         r = self.check(self.A + b"\xc3", b + b"\xc3", "void __cdecl F(unsigned char *p, int n)")
         self.assertEqual(r["verdict"], "not proven", r.get("why"))
-        # review of 070fa68, P3-4: the whole register's flags; the whole register handed to a callee
+        # the whole register's flags; the whole register handed to a callee
         r = self.check(self.A + bytes.fromhex("85d20f94c00fb6c0c3"), self.B + bytes.fromhex("84ed0f94c00fb6c0c3"),
                        proto)  # TEST EDX,EDX; SETZ AL against TEST CH,CH; SETZ AL
         self.assertEqual(r["verdict"], "not proven", r.get("why"))
@@ -1881,7 +1881,7 @@ class RegLanes(unittest.TestCase):
     @staticmethod
     def stack_copy(side):
         """F(p, n): zeros to p[0..n) - the original computes each as EDX - [ESP], EDX's copy on the stack (a byte
-        counter in DL beside it); the replacement stores 0, its counter in CH (external review of 070fa68)"""
+        counter in DL beside it); the replacement stores 0, its counter in CH"""
         b, labels, fix = bytearray(), {}, []
 
         def emit(s):
@@ -1905,9 +1905,9 @@ class RegLanes(unittest.TestCase):
         return bytes(b)
 
     def test_a_register_equal_to_a_stack_word(self):
-        """external review of 070fa68, P2: the register is in a class with its copy on the stack - split, the two
-        were symbols apart and the proof made without the rule was lost. Not split now (a class of its own only),
-        and a check that split one and proved nothing is made again without it"""
+        """the register is in a class with its copy on the stack - split, the two would be symbols apart and the
+        proof made without the rule lost: not split (a class of its own only), and a check that split one and proved
+        nothing is made again without it"""
         proto = "void __cdecl F(unsigned char *p, int n)"
         a, b = self.stack_copy("A"), self.stack_copy("B")
         self.assertEqual(self.check(a, b, proto, disabled=("reg_lanes",))["verdict"], "proven")
@@ -1918,7 +1918,7 @@ class RegLanes(unittest.TestCase):
         from unittest import mock
         split = es.Product.split_lanes
 
-        def forced(prod, p, groups, vals):  # (as 070fa68 did: EDX split out of its class with the stack word)
+        def forced(prod, p, groups, vals):  # (EDX split out of its class with the stack word)
             if ("A", ("r", "EDX")) in p.general:
                 p.lanes |= {("A", "EDX"), ("B", "ECX")}
             return split(prod, p, groups, vals)
@@ -1931,7 +1931,7 @@ class RegLanes(unittest.TestCase):
             self.assertEqual(self.check(a, b, proto)["verdict"], "not proven")  # (the split alone: lost)
 
     def test_a_split_register_holding_a_stack_address(self):
-        """review of 070fa68, P2-1: a register held as its bytes that holds a stack address later - its bytes are
+        """a register held as its bytes that holds a stack address later - its bytes are
         stack addresses too (.stk): an access through it is out of scope, not plain memory"""
         import types
         ex = types.SimpleNamespace(side=types.SimpleNamespace(protos=types.SimpleNamespace(log=None)))
@@ -1960,7 +1960,7 @@ class RegLanes(unittest.TestCase):
 
 
 class TrapsMadeUp(unittest.TestCase):
-    """a fault only B makes (review 349baac P1-3, its probes div0.py and nullread.py): a zero divisor's or INT_MIN/-1's
+    """a fault only B makes: a zero divisor's or INT_MIN/-1's
     check, a NULL check, that B dropped - the values alone are equal (Z3's x/0, a load that does not fault); B faulting
     less than A is no difference"""
     U = "unsigned int __cdecl F(unsigned int a, unsigned int b)"
@@ -2012,14 +2012,14 @@ class TrapsMadeUp(unittest.TestCase):
         self.assertEqual(self.verdict(none, drop, self.P)[0], "not proven")
         # a global's address, a constant: no pointer of the function's
         self.assertEqual(self.verdict(none, "a100204000" "33c0" "c3", self.P)[0], "proven")
-        # review of ddaeaba #1: a NULL B makes itself - XOR ECX,ECX; MOV EAX,[ECX+8] - a constant in the NULL page
+        # a NULL B makes itself - XOR ECX,ECX; MOV EAX,[ECX+8] - a constant in the NULL page
         self.assertEqual(self.verdict(none, "33c9" "8b4108" "33c0" "c3", self.P)[0], "not proven")
-        # #8: B adds the NULL check A lacks - where A faults its value is not compared: no difference
+        # B adds the NULL check A lacks - where A faults its value is not compared: no difference
         self.assertEqual(self.verdict("8b4c2404" "8b01" "c3", "8b4c2404" "85c9" "7503" "33c0" "c3" "8b01" "c3",
                                       self.P)[0], "proven")
 
     def test_divisors_of_other_shapes(self):
-        """review of ddaeaba #2 (probe_traps.py): a short divisor (MOVSX: sext of sext folds) at INT_MIN / -1; a
+        """a short divisor (MOVSX: sext of sext folds) at INT_MIN / -1; a
         constant divisor with EDX left - the quotient past 32 bits"""
         s16 = "int __cdecl F(int a, short b)"
         guarded = "8b442404" "0fbf4c2408" "83f9ff" "7503" "f7d8" "c3" "99" "f7f9" "c3"
@@ -2033,7 +2033,7 @@ class TrapsMadeUp(unittest.TestCase):
                          "proven")  # (EDX 0: no overflow, the divisor not 0)
 
     def test_a_global_tables_element_before_the_bounds_check(self):
-        """review of ddaeaba #3 (probe_traps2.py): A if (i < 16) return tbl[i]; B reads tbl[i] first - an element
+        """A if (i < 16) return tbl[i]; B reads tbl[i] first - an element
         past the table only B reads (TRAP_TBL)"""
         u = "int __cdecl F(unsigned int i)"
         a = "8b4c2404" "83f910" "7308" "8b048d00006000" "c3" "33c0" "c3"
@@ -2069,8 +2069,8 @@ class TrapsMadeUp(unittest.TestCase):
         b = bytes.fromhex("8b4c2404" "8d51ff" "83fa01" "7708" "8b048d00204000" "c3" "33c0" "c3")
         self.assertEqual(self.with_data(a, b, "int __cdecl F(int i)")[0], "proven")
 
-    def test_review_of_0613592(self):
-        """probe_0613592.py: (2) an index past .data below B's .rt - the sections' union, not their hull; (3) A reading
+    def test_sections_union_image_end_and_a_shared_epilogue(self):
+        """(2) an index past .data below B's .rt - the sections' union, not their hull; (3) A reading
         past the image is no sure fault (a heap, a DLL): what B returns there is compared; (4) the same epilogue on
         both sides (PUSH ECX .. ADD ESP,8; POP ECX; RET) - at_site alike on A and B"""
         import struct
@@ -2091,7 +2091,7 @@ class TrapsMadeUp(unittest.TestCase):
         def two(at, second):  # push second; push 1; call G; add esp,4; pop ecx; ret - the POP removes an argument
             return bytes([0x6a, second, 0x6a, 0x01, 0xe8]) + struct.pack("<i", 0x401060 - (at + 9)) + \
                 b"\x83\xc4\x04\x59\xc3"
-        # review c2fd657 #1: G returns its second word; A passes 2, B 9 - no epilogue there, the word is counted
+        # G returns its second word; A passes 2, B 9 - no epilogue there, the word is counted
         g2 = bytes.fromhex("8b442408c3")  # mov eax,[esp+8]; ret
         self.assertEqual(self.with_data(two(0x401000, 2), two(0x800000, 9), "int __cdecl F(void)", g=g2,
                                         gproto="int __cdecl G(int a, ...)")[0], "not proven")
@@ -2100,7 +2100,7 @@ class TrapsMadeUp(unittest.TestCase):
 
 
 class HiddenInputMadeUp(unittest.TestCase):
-    """review 349baac P2-1 (its probe hiddenreg.py): G is void __cdecl G(void) in the database, its code writes
+    """G is void __cdecl G(void) in the database, its code writes
     through ESI; A passes p in ESI, B calls G with ESI as it came - proven by the prototype's arguments alone. The
     bridge's abi (liveness of G's code) names ESI: a call's input"""
 
@@ -2345,8 +2345,8 @@ class LoopRelation(unittest.TestCase):
         entry = ((), 0)
 
     def test_a_template_that_raised_is_explored_again(self):
-        """review of 31688db: a template raising on memory left its changes with no new version; run's retry saw no change
-        and the pair's exits stayed those of its earlier invariant"""
+        """a template raising on memory leaves no change without a new version: run's retry sees it, the pair's
+        exits are not those of its earlier invariant"""
         P, Q = ((), 0x20), ((), 0x10)
         m0, m1 = es.msym("m0"), es.msym("mB")
         one = es.const(1, 1)
@@ -2391,7 +2391,7 @@ class LoopRelation(unittest.TestCase):
             es.explore = real
 
     def test_no_relation_through_a_register_held_by_its_bytes(self):
-        """review of 31688db: a KeyError in materialize, the verdict "error" and a proof lost"""
+        """no KeyError in materialize: no verdict "error", the proof kept"""
         es.reset()
         one, m0 = es.const(1, 1), es.msym("m0")
 

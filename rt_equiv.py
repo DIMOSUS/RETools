@@ -957,7 +957,7 @@ def compare(a, b, spec, esp0, ulps=2, garbage=None, image=None, literals=None):
         whose bytes are the literal's every byte - its NUL and what an embedded NUL leaves after it too: the same
         string given to code the call runs (libxml, zlib), not a difference (a model's string is compared by its
         bytes, Input "copy"). A function's address, a writable object, B's array or structure (no ??_C@), a literal
-        with another byte anywhere stay compared (reviews c9790a8, 2737f4b)"""
+        with another byte anywhere stay compared"""
         if image is None or not literals or not (isinstance(x, int) and isinstance(y, int)) or x >= LINKED:
             return False
         for at, text in literals.items():
@@ -1177,7 +1177,7 @@ def garbage_aware(orig, snap, boundary, watch, v, a=None, b=None, spec=None, lit
             [c[:2] for c in r1.calls] != [c[:2] for c in r2.calls]:
         return steered
     # the bits the fill changes, no more: a bit both fills leave the same is defined (garbage ORed with a constant
-    # keeps the constant's bits compared - review 39c2fc3); a byte only one fill wrote is garbage whole
+    # keeps the constant's bits compared); a byte only one fill wrote is garbage whole
     g_mem = {}
     for x in set(r1.writes) | set(r2.writes):
         p, q = r1.writes.get(x), r2.writes.get(x)

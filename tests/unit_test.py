@@ -1143,7 +1143,7 @@ class MatchTest(unittest.TestCase):
 
 class BinaryBoundTest(unittest.TestCase):
     """a record holds only on the program it was proven on (binary_sha256): a proof reads more of the original than
-    the function's bytes - data, a wrapper it followed (external review of 09f60da, P1-3)"""
+    the function's bytes - data, a wrapper it followed"""
     def test_another_program_does_not_hold_a_record(self):
         import hashlib
         import rt_proven
@@ -1163,7 +1163,7 @@ class BinaryBoundTest(unittest.TestCase):
 
 class ProjectFlagsTest(unittest.TestCase):
     """the solution compiles a function as equiv_source.FLAGS proves it: MSBuild's defaults (/Oy-, /MD, _MBCS) built
-    other objects than the proven ones (full review of 349baac, P1-1)"""
+    other objects than the proven ones"""
     def test_the_toolset_is_pinned_where_proofs_compile_too(self):
         from retools.platform import msvc
         t = (Path(__file__).resolve().parent.parent / "retools" / "build" / "templates" / "project.vcxproj") \

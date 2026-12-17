@@ -1,6 +1,5 @@
-"""rt vsproj leaves nothing out unseen: each function a step does not take is listed with its address and why (a real
-handoff: "424 of 427 equivalent" hid 34 sources that no longer compiled; src/proven's stale records were
-one count per reason). The admission is not what is tested here - only that its refusals are said.
+"""rt vsproj leaves nothing out unseen: each function a step does not take is listed with its address and why (a count
+alone - "424 of 427 equivalent" - would hide the sources that no longer compile). The admission is not what is tested here - only that its refusals are said.
 
     .venv\\Scripts\\python.exe tests\\vsproj_report_test.py
 """

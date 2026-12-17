@@ -4,7 +4,7 @@ rt_proven.import_proven) ask it.
 
 A field is one of:
 - required: the solution has a value of it; a record of another is "other", one without it is "missing" - which
-  policy 1 (before R06) let pass for the solution's, and policy 2 does not (never Release by default);
+  policy 1 (the older records') let pass for the solution's, and policy 2 does not (never Release by default);
 - strict: required, and missing was never let pass (rt_proven's fields, an LTCG match's program);
 - per function: the solution's value is a function of the address (the snapshots of an equivalence) - strict;
 - optional: a record without it used none of it (the pinned inline-asm helpers): only another value is "other".

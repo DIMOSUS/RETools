@@ -171,7 +171,7 @@ class Matched(Solution):
         self.assertNotEqual(asked, [SRC])
 
     def test_matched_leaves_release_for_a_proof(self):
-        """review 349baac P2-2: rt match matched VS2005's bytes, the solution's cl builds another object - src/matched
+        """rt match matched VS2005's bytes, the solution's cl builds another object - src/matched
         is no proof: a function with a proven_static.jsonl record goes to the proven step (its file gone, the
         decision a refusal), one without it to src/unproven/matched"""
         decisions = []
@@ -313,9 +313,8 @@ class Equivalent(Solution):
 
 
 class KeptCopyGate(unittest.TestCase):
-    """review of ddaeaba #4 (probe_gate_bypass.py): the Release gates looked at a function's latest record, and a copy
-    already in src/equiv stayed by any record of its text - an old one of before the audit. admits(r) holds every
-    record that keeps a copy"""
+    """a copy already in src/equiv is kept only by a record of its text Release admits (admits(r)), not by any record
+    of it - an old one from before the audit holds nothing"""
 
     def test_a_copy_is_kept_only_by_a_record_release_admits(self):
         import os
@@ -372,8 +371,8 @@ class Ltcg(Solution):
         self.assertEqual(self.take(self.record())[:2], ({EA}, ["ltcg"]))
 
     def test_an_ltcg_match_leaves_release_for_a_proof(self):
-        """review of ddaeaba #5: VS2005's /GL object matched, the current cl builds it without /GL - no proof of the
-        object built, as src/matched (P2-2): with a proven_static record to the proven step, without to Unproven"""
+        """VS2005's /GL object matched, the current cl builds it without /GL - no proof of the
+        object built, as src/matched: with a proven_static record to the proven step, without to Unproven"""
         decisions = []
         self.assertEqual(self.take(self.record(), by_proof={EA}, decisions=decisions)[:2], (set(), []))
         self.assertEqual([(d.decision, d.reasons[0].code) for d in decisions], [("refuse", "ltcg-built-by-cl")])
@@ -462,8 +461,8 @@ class ObjectBound(Solution):
             self.assertEqual(self.take(self.record(verdict="out of scope", why="x"))[0], ["unproven/static"])
 
     def test_a_checker_found_unsound_within_its_rule_version(self):
-        # review c9790a8: a rule-2 proof of the B5 filter of a24389f..39c2fc3 (any value with one unwritten-stack byte
-        # dropped) is refused though its object, facts and original are what they were; rule 2 of another checker
+        # a rule-2 proof of a checker found unsound (its B5 filter dropped any value with one unwritten-stack byte)
+        # is refused though its object, facts and original are what they were; rule 2 of another checker
         # holds. The same answer from object_holds (the other kinds' admission)
         import equiv_static
         from unittest import mock
@@ -593,7 +592,7 @@ class KeepPolicy(ObjectBound):
         self.assertIsNone(self.why(self.record()))  # none: a reader of keys alone, as before
 
     def test_a_record_past_its_time_keeps_its_refusal_for_a_rule(self):
-        """round 8: 32 records past 300 s lost their why, so no later rule could select them"""
+        """a record past its time keeps its why, so a later rule can select it"""
         rule = types.SimpleNamespace(name="r", version=2, selects=lambda r: "EDX" in r.get("why", ""))
         was = self.record(verdict="not proven", why="EDX, which a caller may read", rules={})
         late = rt_proven.over_time_record(dict(self.record(verdict="out of scope", why=rt_proven.BUDGET + "more than 300 s"),
@@ -651,7 +650,7 @@ class KeepPolicy(ObjectBound):
         self.assertEqual(self.why(late, budget=True, limit=600), "budget")
         early = dict(late, why=rt_proven.BUDGET + "more than 300 s before the check")
         self.assertEqual(self.why(early, budget=True, limit=300), "budget")
-        # what it ran on changed: checked again, --budget or not (review of 842ea8b)
+        # what it ran on changed: checked again, --budget or not
         self.assertEqual(self.why(dict(late, original_sha256="0" * 64)), "original")
         self.object = "O2"
         self.assertEqual(self.why(late), "object")

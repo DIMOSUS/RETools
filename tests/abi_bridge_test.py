@@ -131,7 +131,7 @@ class Registers(unittest.TestCase):
         return r
 
     def test_a_tail_jump_removes_its_targets_purge_less_what_it_pushed(self):
-        # review c9790a8: X pushes an argument under its return address and jumps to G (RET 8) - X removes 4, not 8
+        # X pushes an argument under its return address and jumps to G (RET 8) - X removes 4, not 8
         self.sig("G", "int __stdcall G(int extra, int a)")
         self.assertEqual(self.sig("X", "int __stdcall X(int a)")["stack_purge"], 4)
         self.assertEqual(self.sig("X", "int __usercall X@<eax>(int a)")["stack_purge"], 4)  # the RETs' purge kept

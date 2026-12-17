@@ -118,8 +118,7 @@ def _header_sha256(sol, deps):
         elif Path(name).is_absolute():
             # a file outside the solution (the compiler's, a third party's): the solution's folders come first in
             # the search (/I before INCLUDE), so a file there under any name it could have been included by - any
-            # tail of its path (<x.h>, <sys/x.h>, <vendor/math/detail/x.hpp>) - would be compiled instead (reviews
-            # 923c827, 450038f)
+            # tail of its path (<x.h>, <sys/x.h>, <vendor/math/detail/x.hpp>) - would be compiled instead
             parts = p.parts
             for k in range(1, len(parts)):
                 rel = Path(*parts[-k:])
@@ -218,7 +217,7 @@ def object_why(r, text, ea, binary, compile_object, facts_now, compiled=None):
                                      != r["original_sha256"]):
         return "original", "the original's bytes of it are not the ones verified against"
     # a proof reads more of the original than the function's bytes (read-only data, a wrapper's body it followed):
-    # until those ranges are recorded, the whole program bounds it (external review of 09f60da, P1-3)
+    # until those ranges are recorded, the whole program bounds it
     if r.get("binary_sha256") and binary and binary_sha256(binary) != r["binary_sha256"]:
         return "original", "the original program is not the one verified against (binary_sha256)"
     got = compile_object(compiled if compiled is not None else text, r.get("deps") or [], ea,
@@ -374,7 +373,7 @@ def keep_reason(r, source, text, ea, binary, compile_object, facts_now, compiled
             return "budget" if budget else None
         return "unbound" if r.get("tool_sha256") else None
     got = object_why(r, text, ea, binary, compile_object, facts_now, compiled)
-    if got:  # (a check past its time too: what it ran on changed - review of 842ea8b)
+    if got:  # (a check past its time too: what it ran on changed)
         return got[0]
     if late and budget and not (limit and past_limit(r, limit)):  # the same object, original and facts it read: the same
         return "budget"                                           # check, as long - when asked, for longer
@@ -424,7 +423,7 @@ def compiler_version(rt):
 # equiv_buffers.csv (retools.core.resources: GEN_INPUTS; the default file names)
 GEN_INPUTS = tuple(resources.BY_ROLE[n].default for n in resources.GEN_INPUTS)
 # what a proof is bound to: the checkers read names_signatures.csv, names.csv, equiv_buffers.csv and the call sites'
-# prototypes (names_callsites.csv: equiv_static.Protos, review 450038f) themselves, and ask the bridge for the rest -
+# prototypes (names_callsites.csv: equiv_static.Protos) themselves, and ask the bridge for the rest -
 # whose answers come from the whole database: every journal but the comments, which say nothing to a checker
 JOURNALS = tuple(resources.BY_ROLE[n].default for n in resources.PROOF_INPUTS)
 
@@ -968,8 +967,7 @@ def candidates(match_dir, keep_proven=True):
     for byte in object mode. A function's proven text stays its source while it is as proven (its latest record in
     proven_static.jsonl proven or proven-float, the file's sha256 the record's): another wave's run, a refusal of the
     one that chose it - a static audit's, a verify_equiv run under new rules - does not swap a proof for an unchecked
-    text (rule 4's rerun after b860ab3: 13 proven wave sources lost to round sources, their waves refused by the
-    audit) - unless match/source_fresh.txt lists the address (FRESH: the newer source is meant to replace it; a
+    text - unless match/source_fresh.txt lists the address (FRESH: the newer source is meant to replace it; a
     proven text kept over a newer one is said - kept_proven, warn_shadowed). keep_proven=False: the rule alone"""
     matched = set()
     for v in Path(match_dir).glob("round*/verified.jsonl"):
@@ -1137,7 +1135,7 @@ def proven_rules(tool, binary_sha, compiler, journal, conventions, prototypes, i
     def context(c, e, ctx, policy):
         """a record bound to its object code (object_sha256): the original's bytes, the rule version, the object the
         source compiles to now and the facts it read, as they are now - the headers' text, the compiler, the checker's
-        bytes and the whole journal do not count; a record without: the context fields (R06)"""
+        bytes and the whole journal do not count; a record without: the context fields"""
         r = e.record
         if not r.get("object_sha256"):
             return old_context(c, e, ctx, policy)
@@ -1386,7 +1384,7 @@ def object_compiler(out, rt, cache_path=None):
         with_frame = ea in eh if frame is None else frame
         headers = header_sha256(out, deps) if deps else equiv_source.header_sha256(equiv_source.headers(out))
         # what cl compiles with besides the text and headers: the options (FLAGS, the EH frame's) and the environment
-        # cl reads them from too (CL, _CL_) - a change of any compiles again (external review of 09f60da, P1-2)
+        # cl reads them from too (CL, _CL_) - a change of any compiles again
         options = [equiv_source.FLAGS, buildplan.EH_FLAGS if with_frame else "",
                    os.environ.get("CL", ""), os.environ.get("_CL_", "")]
         return hashlib.sha256(json.dumps([sha(body), headers, compiler, ea, version or link.OBJECT_CODE_VERSION]

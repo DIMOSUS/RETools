@@ -1,4 +1,4 @@
-"""Tests from the review of RETools 377f846..6cdd835 (2026-10-29): callee declarations by block kind (static members,
+"""Callee declarations by block kind (static members,
 namespaces, calls in bodies, two-line and const/throw declarations), a hookless entry's own convention, the
 database keyword of the function itself, the fast path's staleness over every journal, the proven-float review of
 the built code.

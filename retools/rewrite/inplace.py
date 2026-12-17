@@ -6,7 +6,7 @@ path: a hand-edited one to src/user_kept) moved. A run that fails leaves the sol
 changed by another hand while the run went (its size or time) stops the swap before it writes anything, the stage
 kept for a look. A swap an OS error stops half way (a file another process holds open without sharing its delete) is
 undone: every file it replaced, deleted or moved was put aside first (<solution>.rt-backup-<pid>) and goes back -
-SwapFailed, the stage kept; an undo that fails too says so and keeps the files put aside (review 09f60da #5). One run at a time on a solution (an OS lock on <solution>.rt-stage.lock, held from the copy to the
+SwapFailed, the stage kept; an undo that fails too says so and keeps the files put aside. One run at a time on a solution (an OS lock on <solution>.rt-stage.lock, held from the copy to the
 swap, gone with its process): another refuses at once (Busy); each run has a stage of its own
 (<solution>.rt-stage-<pid>), and one a dead run left is removed by the next.
 

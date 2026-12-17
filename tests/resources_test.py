@@ -27,7 +27,7 @@ import rt_proven  # noqa: E402
 from retools.core import resources as R  # noqa: E402
 from retools.core.naming import Naming  # noqa: E402
 
-# the lists the consumers had before ProjectResources (c89e319), in their orders
+# the lists the consumers had before ProjectResources, in their orders
 OLD_GEN_INPUTS = ("names.csv", "names_signatures.csv", "names_comments.csv", "names_data.csv", "names_types.h",
                   "names_callsites.csv", "equiv_buffers.csv")
 OLD_PROOF = tuple(n for n in OLD_GEN_INPUTS if n != "names_comments.csv")

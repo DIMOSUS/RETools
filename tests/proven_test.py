@@ -224,7 +224,7 @@ class Shipping(unittest.TestCase):
         self.assertEqual(rt_proven.callee_misfits(SOURCE, F, {0x00ca8240: "__thiscall"}), [])
 
     def test_an_outside_header_shadowed_by_a_solution_file(self):
-        """review 923c827 P1: a file outside the solution in the manifest (absolute path) is shadowed when a file of
+        """a file outside the solution in the manifest (absolute path) is shadowed when a file of
         the same include name appears in a folder the solution searches first - the old proof must not hold"""
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
@@ -243,7 +243,7 @@ class Shipping(unittest.TestCase):
             (sol / "src" / "lib" / "inc").mkdir()
             (sol / "src" / "lib" / "inc" / "outside.hpp").write_text("x\n", encoding="utf-8")  # <inc/outside.hpp>
             self.assertIsNone(rt_proven.header_sha256(sol, deps))
-            # review 450038f P1: an include name of four parts, <vendor/math/detail/outside.hpp>
+            # an include name of four parts, <vendor/math/detail/outside.hpp>
             shutil.rmtree(sol / "src" / "lib" / "inc")
             deep = d / "ext" / "inc" / "vendor" / "math" / "detail"
             deep.mkdir(parents=True)
@@ -256,7 +256,7 @@ class Shipping(unittest.TestCase):
             self.assertIsNone(rt_proven.header_sha256(sol, deps))
 
     def test_journal_sha256_covers_the_call_sites(self):
-        """review 450038f P1: a proof is bound to names_callsites.csv (the checker reads the call sites' prototypes)
+        """a proof is bound to names_callsites.csv (the checker reads the call sites' prototypes)
         and to every other journal of the database but the comments"""
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
@@ -352,8 +352,8 @@ class Shipping(unittest.TestCase):
             self.assertEqual(rt_proven.proven_float_reviewed(d), {0x00c9c880: ("b1", "h1", "19.0")})  # no why: none
 
     def test_cl_env_takes_the_path_vcvarsall_sets(self):
-        """review 923c827 P2: os.environ says PATH, vcvarsall's set says Path - the merged environment must take
-        vcvarsall's (a case-sensitive dict kept both and the old PATH, without MSVC, won)"""
+        """os.environ says PATH, vcvarsall's set says Path - the merged environment must take vcvarsall's (a
+        case-sensitive dict would keep both and the old PATH, without MSVC, would win)"""
         import os
         import subprocess
         import types
@@ -394,8 +394,7 @@ class Shipping(unittest.TestCase):
 
 
 class LiteralPairMadeUp(unittest.TestCase):
-    """literal_pair on made-up programs (review of 842ea8b, P1: @1 proved both counterexamples here, the sandbox showed
-    the difference): the address of B's literal may go nowhere but to a C-string reader of the CRT, and is read only
+    """literal_pair on made-up programs (the sandbox shows the difference of both counterexamples here): the address of B's literal may go nowhere but to a C-string reader of the CRT, and is read only
     within the literal"""
 
     def setUp(self):
@@ -517,7 +516,7 @@ class LiteralPairMadeUp(unittest.TestCase):
         self.assertIn("a stack object holding a string literal's address", on["why"])
 
     def test_a_constant_offset_past_the_literal(self):
-        """review of 360966e: "AB" from a noinline helper, [eax+3] - the offset folded into a constant past the
+        """"AB" from a noinline helper, [eax+3] - the offset folded into a constant past the
         literal kept no mark of it under @3 (proven; the sandbox: A 88, B 0). @4: the literal's base symbol stays"""
         prog = self.program(bytes.fromhex("0fb60503204000c3"), b"AB\0X\0", {0x401000: "int __cdecl F(void)"})
         on, _ = self.both(prog, 'extern "C" __declspec(noinline) const char *Literal() { return "AB"; }\n'
@@ -526,7 +525,7 @@ class LiteralPairMadeUp(unittest.TestCase):
         self.assertIn("past its end", on["why"])
 
     def test_a_pointer_to_the_argument_slot_holding_it(self):
-        """review of 360966e: strcmp(&slot, literal) - the first argument points at the second's slot, whose bytes
+        """strcmp(&slot, literal) - the first argument points at the second's slot, whose bytes
         are the literal's address (" " at 0x00402000 the empty string, B's copy "0..."): @3 took the call's own
         argument slots for unreachable (proven; the sandbox: A -32, B 16). @4: a stack object over a slot holding it
         goes to no callee"""
