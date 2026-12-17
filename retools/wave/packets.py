@@ -162,8 +162,10 @@ class Packets:
             if not any(lo <= to < hi for to in cases):
                 continue  # (padding, a table)
             body = self.span(lo, hi)
-            if not any(map(LINE.match, body)):  # bytes the database never disassembled: now it does
-                for to in sorted(t for t in cases if lo <= t < hi):
+            have = {int(m.group(1), 16) for m in map(LINE.match, body) if m}
+            unread = sorted(t for t in cases if lo <= t < hi and t not in have)
+            if unread:  # cases the database never disassembled: now it does
+                for to in unread:
                     self.b.call("code", at=f"0x{to:08x}")
                 body = self.span(lo, hi)
             at = k - 1 if lines[k - 1].startswith("LAB_") else k

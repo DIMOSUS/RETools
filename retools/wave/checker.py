@@ -32,6 +32,7 @@ from retools.wave.config import ROOT, WaveError
 BUDGET_S = 240  # wall-clock seconds one check may take: past it, out of scope
 START_S = 900  # a process's first check may wait for the program's closed world
 JOBS = max(1, (os.cpu_count() or 1) * 3 // 4)  # checks at once
+GIVE_UP_GB, STOP_GB = 4, 9  # a check past the first is told to end; a process past the second ends itself
 INPUTS = ("facts", "facts_sha256", "facts_values", "rule_version", "rules", "tool_sha256")
 EXIT = {"proven": 0, "proven-float": 0, "not proven": 3}
 
@@ -232,6 +233,40 @@ def asked(lines):
             yield int(r["addr"], 16), r["source"]
 
 
+def memory_gb():
+    """what this process has committed, in GB; 0 where the system does not say"""
+    try:
+        import ctypes
+        kernel = ctypes.WinDLL("kernel32")
+    except (ImportError, AttributeError, OSError):
+        return 0
+    counters = (ctypes.c_size_t * 10)()  # PROCESS_MEMORY_COUNTERS: two DWORDs, then sizes; [8] is PagefileUsage
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel.K32GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
+    if not kernel.K32GetProcessMemoryInfo(kernel.GetCurrentProcess(), counters, ctypes.sizeof(counters)):
+        return 0
+    return counters[8 if ctypes.sizeof(ctypes.c_size_t) == 8 else 8] / (1 << 30)
+
+
+def watch_memory(checker, now):
+    """a thread that keeps one check from taking the machine's memory: past GIVE_UP_GB the check's deadline is now,
+    past STOP_GB (a term or a solver query that never looks at it) its record is printed and the process ends"""
+    def run():
+        while True:
+            time.sleep(1)
+            gb = memory_gb()
+            if gb > GIVE_UP_GB and checker.static.DEADLINE[0] is not None:
+                checker.static.DEADLINE[0] = 1.0
+            if gb > STOP_GB and now:
+                ea, source = now[0]
+                print(json.dumps({"addr": f"0x{ea:08x}", "name": None, "source": Path(source).as_posix(),
+                                  "source_sha256": hashlib.sha256(Path(source).read_bytes()).hexdigest(),
+                                  "verdict": "out of scope", "why": f"the check took more than {STOP_GB} GB of memory",
+                                  "last": True}), flush=True)
+                os._exit(3)
+    threading.Thread(target=run, daemon=True).start()
+
+
 def prove(cfg, pairs, budget=None, as_json=False):
     """the checks of (entry, source) pairs in this process, printed as they come; the worst verdict's exit code"""
     t0 = time.time()
@@ -239,9 +274,13 @@ def prove(cfg, pairs, budget=None, as_json=False):
     compiler = checker.compiler() if as_json else None
     if not as_json:
         print(f"ready in {time.time() - t0:.1f} s", flush=True)
-    worst = 0
+    worst, now = 0, []
+    if as_json:
+        watch_memory(checker, now)
     for ea, source in pairs:
+        now[:] = [(ea, Path(source).resolve())]
         rec = checker.check(ea, Path(source).resolve(), budget)
+        now.clear()
         worst = max(worst, EXIT.get(rec["verdict"], 2))
         if as_json:
             print(json.dumps(rec | {"compiler": compiler}, ensure_ascii=False), flush=True)
@@ -294,9 +333,12 @@ def prove_many(cfg, pairs, jobs=JOBS, budget=None, said=lambda rec: None, partia
                         if rec is None:
                             break
                         answered = True
+                        last = rec.pop("last", False)
                         with lock:
                             out.append(rec)
                             said(rec)
+                        if last:  # (it ended itself: the next entry goes to a new process)
+                            break
                 finally:
                     try:
                         p.stdin.close()
