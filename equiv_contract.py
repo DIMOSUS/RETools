@@ -44,7 +44,6 @@ import os
 import pickle
 import re
 import struct
-from pathlib import Path
 
 import equiv_rules
 
@@ -1729,7 +1728,7 @@ class Contracts:
     def _stack_args_read(self, t):
         import capstone
         from capstone import x86 as X
-        got, a, depth, end = None, t, 0, t + 0x400
+        got, a, end = None, t, t + 0x400
         f = self.function_of(t)
         if f.get("entry") and f.get("size"):
             end = int(f["entry"], 16) + int(f["size"])

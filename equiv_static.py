@@ -22,7 +22,6 @@ import hashlib
 import json
 import re
 import struct
-import sys
 import time
 from pathlib import Path
 
@@ -645,11 +644,6 @@ def msym(name):
     return mk("msym", MEM, (), name)
 
 
-def _base(a):
-    c, d = linv(a)
-    return tuple(sorted(((x.id, k) for x, k in d.items()))), signed(c, 32)
-
-
 def is_stack_object(a):
     """a is an address in an escaped stack object: its base + a constant"""
     c, d = linv(a)
@@ -799,9 +793,6 @@ def z(t):
         if x.id not in Z3C:
             Z3C[x.id] = _z1(z3, x)
     return Z3C[t.id]
-
-
-ARR = None
 
 
 def _sort(z3, t):
@@ -2479,9 +2470,6 @@ def b8(c):
 
 def ne0(x):
     return bnot(eq(x, const(x.bits, 0)))
-
-
-X87_SIZES = (10,)
 
 
 FCMP_ATOMS = {"FLOAT_LESS": "less", "FLOAT_EQUAL": "equal", "FLOAT_NAN": "nan", "f.less": "less", "f.equal": "equal",
