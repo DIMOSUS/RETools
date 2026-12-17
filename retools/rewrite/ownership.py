@@ -23,7 +23,13 @@ MANIFEST = "owned.json"  # in gen/
 
 
 def sha(p):
-    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+    """sha256 of a file's bytes (read in pieces: a program's file too); the one file hash of rt, decomp_diff,
+    retools.rewrite and retools.wave"""
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def rel_of(out, p):

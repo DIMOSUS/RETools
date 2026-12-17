@@ -138,7 +138,8 @@ def run_ghidra(cfg, exe, addrs, work, cache=None, log=None):
 
 
 def sha256_file(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    from retools.rewrite.ownership import sha
+    return sha(path)
 
 
 def run_context(cfg, exe, addrs):

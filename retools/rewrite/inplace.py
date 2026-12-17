@@ -14,10 +14,11 @@ Not copied, not touched: the build's outputs and the editors' state (OUTSIDE: bu
 
 Standard library only."""
 import fnmatch
-import hashlib
 import os
 import shutil
 from pathlib import Path
+
+from retools.rewrite.ownership import sha as _sha
 
 OUTSIDE = ("build", ".vs", ".git", "*.log", "*.user")  # top-level names the run neither reads nor owns
 
@@ -91,9 +92,6 @@ def _stamp(p):
     st = p.stat()
     return st.st_size, st.st_mtime_ns
 
-
-def _sha(p):
-    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
 
 class Staged:

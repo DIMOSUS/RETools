@@ -15,6 +15,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from retools.rewrite import inplace, ownership  # noqa: E402
 
 
+class FileHash(unittest.TestCase):
+    def test_one_hash_of_a_file(self):
+        """ownership.sha, read in pieces, is the sha256 of the whole file; rt, decomp_diff, inplace, wave use it"""
+        import hashlib
+        import decomp_diff
+        import rt
+        from retools.wave import config
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            for n, data in (("empty", b""), ("big", os.urandom((1 << 20) + 3))):
+                p = tmp / n
+                p.write_bytes(data)
+                want = hashlib.sha256(data).hexdigest()
+                self.assertEqual({f(p) for f in (ownership.sha, inplace._sha, config.sha256, rt.sha256_of,
+                                                 decomp_diff.sha256_file)}, {want})
+                self.assertEqual(ownership.sha(str(p)), want)
+        finally:
+            shutil.rmtree(tmp)
+
+
 class InPlace(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

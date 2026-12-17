@@ -22,7 +22,6 @@ rt.json, the original program) and the project's own settings - rt.json "wave":
 A command is a list of words, or {"args": [...], "timeout": seconds}; {python} is RETools' interpreter, {solution},
 {original} and {wave} the paths and the wave's name. Addresses are hexadecimal strings. A setting left out turns its
 feature off, and the command that would use it says so; an unknown one is refused."""
-import hashlib
 import json
 import os
 import re
@@ -30,6 +29,7 @@ import sys
 from pathlib import Path
 
 from retools.core.naming import FILE as NAMING_FILE, Naming
+from retools.rewrite.ownership import sha as sha256  # noqa: F401 (config.sha256: the wave's file hash)
 
 ROOT = Path(__file__).resolve().parents[2]  # RETools
 KEYS = {"solution", "title", "guide", "strings", "call_trace", "throw", "score_global", "com", "build",
@@ -63,10 +63,6 @@ def write_whole(path, text):
 
 def write_rows(path, items):
     write_whole(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in items))
-
-
-def sha256(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def hex_address(v, what):
