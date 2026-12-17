@@ -630,6 +630,42 @@ class Admission(Solution):
             config.write_rows(path, [{"entry": "0x00401000"}] * 10)
         self.assertEqual(path.read_bytes(), before)
 
+    def test_land_again_after_any_step_stops(self):
+        from retools.wave import flow
+        self.review(1)
+        steps = {"rebind": (checks, "rebind"), "build": (flow, "build"), "release": (flow, "release_check"),
+                 "registry": (registry, "run"), "names": (database, "names"), "smoke": (flow, "smoke"),
+                 "inputs": (admit, "keep_inputs")}
+        path, mine = registry.records_path(self.cfg), self.sol / "src/core/list/destroy.cpp"
+        for which in steps:
+            stop = which
+            def stopping(name, f):
+                def go(*a, **kw):
+                    if name == stop:
+                        raise WaveError(f"{name} failed")
+                    return f(*a, **kw) if name == "inputs" else True
+                return go
+
+            with contextlib.ExitStack() as s:
+                for name, (m, attr) in steps.items():
+                    s.enter_context(unittest.mock.patch.object(m, attr, stopping(name, getattr(m, attr))))
+                with self.subTest(stop=stop), self.assertRaisesRegex(WaveError, f"{stop} failed"):
+                    quiet(flow.land, self.cfg, "w1")
+                text = mine.read_text() + "// the user's edit\n"
+                mine.write_text(text)
+                stop = None
+                quiet(flow.land, self.cfg, "w1")
+            got = [r["entry"] for r in config.rows(path)]
+            # a copy edited before its record was written is the user's: kept, and its entry stays in the wave
+            self.assertEqual(sorted(got), ["0x00401040"] if which == "inputs" else ["0x00401000", "0x00401040"])
+            self.assertEqual(mine.read_text(), text)
+            self.assertEqual((self.sol / "game.vcxproj").read_text().count("clear.cpp"), 1)
+            for r in config.rows(path):
+                self.assertNotIn("Release build", r["context"])
+            shutil.rmtree(self.sol / "src")
+            path.unlink()
+            self.write("game.vcxproj", VCXPROJ)
+
     def test_not_reviewed_stays(self):
         _, said = quiet(admit.admit, self.cfg, "w1", dry=True)
         self.assertIn("clear.cpp: kept in the wave (not every entry proven or accepted in review: 0x00401040", said)

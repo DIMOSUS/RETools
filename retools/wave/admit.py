@@ -251,8 +251,7 @@ def reviewed(cfg, wave, r, dest, kept, rv):
         "entry": r["addr"], "status": "tested", "original_sha256": cfg.original_sha256,
         "context": f"Wave {wave}: the value-graph checker left it {r['verdict']}"
                    + (f" ({r['why'][:200]})" if r.get("why") else "")
-                   + "; an independent review of the source accepted it, the linked Release build and its checks pass "
-                     "with it.",
+                   + "; an independent review of the source accepted it.",
         "evidence": [{"ref": cfg.rel(kept), "description": "Dispatcher verdicts of the wave, with source hashes and the "
                                                            "checker's differences"}],
         "adversarial_review": {"source": cfg.rel(dest), "source_sha256": r["source_sha256"], "outcome": "accepted",
