@@ -443,9 +443,9 @@ def journal_sha256(project_dir):
 
 
 # tests/tool_files_test.py: every module the checker imports
-TOOL_FILES = ("equiv_static.py", "equiv_contract.py", "equiv_rules.py", "bridge_cache.py", "retools/__init__.py",
-              "retools/core/__init__.py", "retools/core/abi.py", "retools/core/resources.py", "retools/core/snapshot.py",
-              "retools/core/crt.py")
+TOOL_FILES = ("equiv_static.py", "equiv_model.py", "equiv_contract.py", "equiv_rules.py", "bridge_cache.py",
+              "retools/__init__.py", "retools/core/__init__.py", "retools/core/abi.py", "retools/core/resources.py",
+              "retools/core/snapshot.py", "retools/core/crt.py")
 
 
 def tool_sha256():

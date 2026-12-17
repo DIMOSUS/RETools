@@ -666,7 +666,7 @@ class Monotone(unittest.TestCase):
         import ast
         root = Path(__file__).resolve().parent.parent
         uses = {}
-        for f in ("equiv_contract.py", "equiv_static.py", "equiv_rules.py"):
+        for f in ("equiv_contract.py", "equiv_static.py", "equiv_model.py", "equiv_rules.py"):
             tree = ast.parse((root / f).read_text(encoding="utf-8"))
             for fn in ast.walk(tree):
                 if isinstance(fn, ast.FunctionDef):
