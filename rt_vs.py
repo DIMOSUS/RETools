@@ -217,14 +217,11 @@ def type_info_vftable(prog):
     at = d.find(b".?AVtype_info@@\0")
     if at < 8:
         return None
-    pe = struct.unpack_from("<I", d, 0x3C)[0]
-    base = struct.unpack_from("<I", d, pe + 0x34)[0]
-    so = pe + 24 + struct.unpack_from("<H", d, pe + 20)[0]
-    for i in range(struct.unpack_from("<H", d, pe + 6)[0]):
-        vs, va, rs, ro = struct.unpack_from("<IIII", d, so + 40 * i + 8)
-        if ro <= at - 8 < ro + rs:
-            v = struct.unpack_from("<I", d, at - 8)[0]
-            return v if base <= v < base + struct.unpack_from("<I", d, pe + 0x50)[0] else None
+    from retools.formats import pe
+    lay = pe.parse(d)
+    if any(s.raw_offset <= at - 8 < s.raw_offset + s.raw_size for s in lay.sections):
+        v = struct.unpack_from("<I", d, at - 8)[0]
+        return v if lay.image_base <= v < lay.image_base + lay.size_of_image else None
     return None
 
 

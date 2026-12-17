@@ -100,6 +100,55 @@ class FileView(Fixture):
         self.assertIsNone(read(BASE + 0x1200, 1))
 
 
+class Lookups(unittest.TestCase):
+    """the readers that take one fact of the layout (rt_vs.type_info_vftable, equiv_why.disassembler)"""
+
+    def descriptor(self, vft, at=0x10):
+        """.text, then .data holding a type descriptor at `at`: its vftable field, a spare, the name"""
+        data = bytes(at) + struct.pack("<II", vft, 0) + b".?AVtype_info@@\0"
+        return pe32({".text": (TEXT, 0x60000020), ".data": (data, 0xC0000040)}, entry=".text")
+
+    def test_type_info_vftable(self):
+        import rt_vs
+        for vft, want in ((BASE + 0x1004, BASE + 0x1004), (BASE + 0x3000, None), (0x1004, None)):
+            p = file_of(self.descriptor(vft))
+            try:
+                self.assertEqual(rt_vs.type_info_vftable(p), want)  # inside the image's size, else None
+            finally:
+                gone(p)
+        data = bytearray(self.descriptor(BASE + 0x1004))
+        name = data.find(b".?AVtype_info@@")
+        data[0x1A0:0x1A0 + 24] = data[name - 8:name + 16]  # the descriptor in the headers' padding, not in .data
+        data[name - 8:name + 16] = bytes(24)
+        for d, want in ((bytes(data), None), (b"MZ", None)):  # in no section's raw data; none at all
+            p = file_of(d)
+            try:
+                self.assertEqual(rt_vs.type_info_vftable(p), want)
+            finally:
+                gone(p)
+        p = file_of(b"MZ" + bytes(0x3A) + struct.pack("<I", 0x40) + struct.pack("<II", 0, 0)
+                    + b".?AVtype_info@@\0")  # the headers end inside the COFF header
+        try:
+            with self.assertRaises(Exception):  # pe.PeError now, struct.error before the layout was shared
+                rt_vs.type_info_vftable(p)
+        finally:
+            gone(p)
+
+    @unittest.skipUnless(importlib.util.find_spec("capstone"), "capstone not installed (equiv_why)")
+    def test_equiv_why_disassembler(self):
+        import equiv_why
+        code = b"\x90" * 8 + b"\xc3" + bytes(7)  # nop x8, ret
+        p = file_of(pe32({".text": (code, 0x60000020)}, entry=".text", vsizes={".text": 9}))
+        try:
+            around = equiv_why.disassembler(p)
+            got = around({}, BASE + 0x1004)
+            self.assertEqual(got[0].split(), ["00401004", "nop"])
+            self.assertEqual(got[4].split(), ["00401008", "ret"])  # the raw data read on past the virtual size
+            self.assertEqual(around({}, BASE + 0x1009), [])  # past the virtual size: no section's
+        finally:
+            gone(p)
+
+
 class LoaderView(Fixture):
     def test_rt_match_pe_image(self):
         base, secs, fields = rt_match.pe_image(self.data)

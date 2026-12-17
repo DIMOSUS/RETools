@@ -14,7 +14,6 @@ take (rt_proven.candidates; agents edited a copy that was not checked). --no-cod
 import json
 import os
 import re
-import struct
 import sys
 from pathlib import Path
 
@@ -262,15 +261,10 @@ class Why:
 
 def disassembler(path):
     import capstone
+    from retools.formats import pe
     exe = Path(path).read_bytes()
-    pe = struct.unpack_from("<I", exe, 0x3c)[0]
-    nsec = struct.unpack_from("<H", exe, pe + 6)[0]
-    opt = struct.unpack_from("<H", exe, pe + 20)[0]
-    base = struct.unpack_from("<I", exe, pe + 24 + 28)[0]
-    secs = []
-    for i in range(nsec):
-        vs, va, _, raw = struct.unpack_from("<IIII", exe, pe + 24 + opt + 40 * i + 8)
-        secs.append((base + va, vs, raw))
+    lay = pe.parse(exe)
+    secs = [(lay.image_base + s.rva, s.vsize, s.raw_offset) for s in lay.sections]
     md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
 
     def around(code, at, n=6):
