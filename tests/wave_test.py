@@ -398,6 +398,20 @@ class Renew(Solution):
         self.assertEqual(self.run_(checks.rebind, apply=True), (True, [0x401000]))
         self.assertIn("tool_sha256 new", config.rows(registry.records_path(self.cfg))[0]["proof_binding"]["checker"])
 
+    def test_rebind_checks_facts_and_rules_without_a_header_change(self):
+        self.run_(checks.reprove)
+        before = registry.records_path(self.cfg).read_bytes()
+        self.assertEqual(self.run_(checks.rebind, apply=True), (True, []))
+        self.facts = "G"  # a callee's prototype changed in the database, no header did
+        self.assertEqual(self.run_(checks.rebind, "not proven", apply=True), (False, [0x401000]))
+        self.assertEqual(registry.records_path(self.cfg).read_bytes(), before)
+        self.facts = "F"
+        self.checker.static.unsound.return_value = "a rule"  # revoked since the proof
+        self.assertEqual(self.run_(checks.rebind, "not proven", apply=True), (False, [0x401000]))
+        self.assertEqual(registry.records_path(self.cfg).read_bytes(), before)
+        self.checker.static.unsound.return_value = None
+        self.assertEqual(self.run_(checks.rebind, apply=True), (True, []))
+
 
 WORKER = """import json, os, sys
 for ln in sys.stdin:
