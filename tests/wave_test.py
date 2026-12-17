@@ -186,14 +186,19 @@ class Settings(Solution):
                                                                        ' "passed"'} for x in checks]}, indent=2)
         self.assertIn("exit 0, 3 passed, 0 other", check(f"starting\n{doc('passed', 'passed', 'passed')}\ndone\n", 0))
         self.assertIn("2 passed", check('{"verdict": "passed"}\nnote\n{"verdict":"passed"}\n', 0))
-        self.assertIn("exit 0", check('{"verdict": "failed"}\n', 0, None))  # the exit code alone
+        self.assertIn("exit 0", check('{"verdict": "failed"}\n', 0, "exit"))  # the exit code alone
+        self.assertIn("exit 0 (", check("all good\n", 0, None))  # no report printed: the exit code
+        for text in (doc("failed"), '{"verdict": "passed"}\n{"verdict": "pa'):  # a report printed: it decides
+            with self.subTest(auto=text), self.assertRaises(WaveError):
+                check(text, 0, None)
         for text, rc in ((doc("failed"), 0), (doc("passed", "timed_out"), 0), (doc("passed"), 1), ("", 0),
                          ("no report\n", 0), (doc("passed", "passed")[:-20], 0), ('{"verdict": "passed",}\n', 0),
                          ('{"checks": []}\n', 0), ('{"verdict": "passed"}\n{"verdict": "pa', 0)):
             with self.subTest(text=text, rc=rc), self.assertRaises(WaveError):
                 check(text, rc)
-        with self.assertRaises(WaveError):
-            check("", 1, None)
+        for report in (None, "exit"):
+            with self.assertRaises(WaveError):
+                check("", 1, report)
         with self.assertRaisesRegex(WaveError, "report 'xml'"):
             check("", 0, "xml")
 

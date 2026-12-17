@@ -108,13 +108,15 @@ def release_check(cfg, wave):
     with open(out, "w", encoding="utf-8") as f:
         rc = run(cfg, *c, stdout=f)
     s = cfg.settings["release_check"]
-    if not (isinstance(s, dict) and s.get("report") == "json"):
+    report = s.get("report") if isinstance(s, dict) else None
+    text = sources.read(out)
+    if report == "exit" or report is None and not re.search(r"^[ \t]*\{", text, re.M):
         print(f"release check: exit {rc} ({cfg.rel(out)})")
         if rc:
             raise WaveError("the release check did not pass")
         return
     try:
-        said = reports(sources.read(out))
+        said = reports(text)
     except WaveError as e:
         raise WaveError(f"{e} ({cfg.rel(out)})") from None
     every = [r["verdict"] for r in said] + [x.get("verdict") for r in said for x in r.get("checks") or []

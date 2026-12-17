@@ -13,9 +13,11 @@ rt.json, the original program) and the project's own settings - rt.json "wave":
     com           {"sdk": folder of the DirectX 8 headers, "wrappers": {the solution's class: the SDK's interface}}
     build         a command (below) instead of the solution's own driver, tools/<driver>.py build <solution>
     release_check the checks of a built Release; smoke: a run of the program. land leaves out what is not set.
-                  With "report": "json" the check prints JSON objects, each with its "verdict" (one document or one
-                  per line; other lines around them are diagnostics): it passes only when every verdict, those of
-                  its "checks" too, is "passed" and the exit code is 0. Without it the exit code alone decides
+                  A check that prints JSON objects, each with its "verdict" (one document or one per line; other
+                  lines around them are diagnostics), passes only when every verdict, those of its "checks" too, is
+                  "passed" and the exit code is 0. "report": "json" requires such a report (none or a broken one
+                  fails); "report": "exit" lets the exit code alone decide; without "report" a line that begins
+                  with "{" makes the output a report, else the exit code decides
 
 A command is a list of words, or {"args": [...], "timeout": seconds}; {python} is RETools' interpreter, {solution},
 {original} and {wave} the paths and the wave's name. Addresses are hexadecimal strings. A setting left out turns its
@@ -213,8 +215,8 @@ class WaveConfig:
             return None
         c = c if isinstance(c, dict) else {"args": c}
         _known(c, {"args", "timeout"} | ({"report"} if key == "release_check" else set()), f"wave.{key}")
-        if c.get("report") not in (None, "json"):
-            raise WaveError(f"rt.json wave.{key}: report {c['report']!r} (known: json)")
+        if c.get("report") not in (None, "json", "exit"):
+            raise WaveError(f"rt.json wave.{key}: report {c['report']!r} (known: json, exit)")
         if not isinstance(c.get("args"), list) or not c["args"] or not all(isinstance(x, str) for x in c["args"]):
             raise WaveError(f"rt.json wave.{key}: a list of words is expected")
         values = {"python": sys.executable, "solution": str(self.sol), "wave": wave,
