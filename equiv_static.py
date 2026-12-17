@@ -16,7 +16,7 @@ point). Equivalent = for every pair of paths the two sides can take together the
 both return, with equal return value (the database's storage), stack purge and final memory (calls included).
 
 Verdicts: "proven" / "not proven" (the first differing subterms) / "out of scope" (why). The modelling assumptions are
-in README.md, "Static equivalence"; a false "proven" is the one bad result - everything not modelled exactly is
+in docs/verification.md, "Static equivalence"; a false "proven" is the one bad result - everything not modelled exactly is
 either uninterpreted (equal only when built the same way on both sides) or out of scope."""
 import hashlib
 import json
@@ -1520,12 +1520,12 @@ def cleanup_steps(side, at):
 
 def at_site(p, side, after, word=None):
     """a variadic prototype as one call site uses it: the caller's removal right after the call - ADD ESP,N and POP
-    ECX/EDX (MSVC's way of removing one word), every one in a row (ADD ESP,4; POP ECX: 8, review 349baac F-11; a
+    ECX/EDX (MSVC's way of removing one word), every one in a row (ADD ESP,4; POP ECX: 8; a
     word more than the arguments is only one more compared) - removes the fixed arguments and those more, a word each.
     But a POP ECX right before a RET after an ADD ESP that pops the entry's ECX untouched (word(n): the word n bytes
     past the call's return address, as it stands at the call) is the epilogue's - MSVC's slot of a local made by PUSH
     ECX at the entry (ADD ESP,0x18; POP ECX; RET). Any other word popped there is an
-    argument (review c2fd657 #1: PUSH 2; PUSH 1; CALL V; ADD ESP,4; POP ECX; RET passes two); were in.ECX itself an
+    argument (PUSH 2; PUSH 1; CALL V; ADD ESP,4; POP ECX; RET passes two); were in.ECX itself an
     argument, it is the same word on a side that counts it or not"""
     if not p.variadic:
         return p
@@ -1568,22 +1568,22 @@ def with_convention(t, conv):
 
 
 RULES = 4  # the checker's rule version a verdict is made with (raised when a hole is found in a rule)
-# 3: B5 drops only values made of unwritten stack bytes alone (garbage_only); the B5 filter of a24389f..39c2fc3 (still
-# rule 2) dropped any value with one such byte - the verdicts made with those tools are refused (UNSOUND_TOOLS), not
-# all of rule 2
+# 3: B5 drops only values made of unwritten stack bytes alone (garbage_only); a B5 filter dropping any value with one
+# such byte is unsound - the checkers of rule 2 that had it are refused (UNSOUND_TOOLS), not all of rule 2
 # 4: a fault only B makes (TRAPS: a zero divisor, INT_MIN / -1, a NULL pointer's field) is a difference - rules 2 and
-# 3 proved a dropped check of a divisor or a pointer by the values alone (review 349baac P1-3)
+# 3 prove a dropped check of a divisor or a pointer by the values alone
 UNSOUND_RULES = frozenset({1, 2, 3})  # rule versions found unsound: their verdicts are checked again, no other
-# (rule version, tool_sha256) of checkers found unsound within a rule version: a24389f..39c2fc3 (one checker, its
-# TOOL_FILES as a checkout with CRLF and with LF) - review c9790a8; the development branch's literal_pair@1 (eb2ed28,
-# 842ea8b, 41fd244, 19461ab: one checker, LF and CRLF), whose id main's squash took for another rule - review 09f60da #4
+# (rule version, tool_sha256) of checkers found unsound within a rule version, each one checker whose TOOL_FILES are
+# hashed as a checkout with LF and with CRLF
 UNSOUND_TOOLS = frozenset({
+    # rule 2 with the B5 filter that dropped any value with one unwritten stack byte
     (2, "8711482f5b00b79efb60260a23497d92f4d8089326d9a39091721f83dda08f7a"),
     (2, "9c754ba7d0ae06605ad0978afd60f63f2cccc98be0ea82850fda691f0b6d0c9a"),
+    # rule 3 with a development literal_pair@1 whose id main's literal_pair took for another rule
     (3, "2ab8435b19c36b4619d18a5a52a9f05725a8798ac6c12d93066c1f3989440cfe"),
     (3, "bee161dfb112f5ed319a4094128a94931735569351eb7709cd9e910489aa407a"),
-    # rule 4 of b860ab3 (LF, CRLF): it skipped comparing B's values where A's TRAP_TBL said "faults" - an address
-    # past the image, which may be mapped (review of 0613592 #1)
+    # rule 4 skipping the comparison of B's values where A's TRAP_TBL said "faults" - an address past the image,
+    # which may be mapped
     (4, "e3495f4fcf8b6f563d2ce2cd7eb6a9f2895f7cc3d032f71cf854b2ba138f345a"),
     (4, "1fd247e37b12414eedab647095d260a2d1e8f85c7aad9846deff5b24fb72dc6c"),
 })
@@ -1992,7 +1992,7 @@ IGNORED = {"FPUInstructionPointer", "FPUDataPointer", "FPULastInstructionOpcode"
 FDEPTH = 0x7FF000  # a pseudo register past SLEIGH's: x87 pushes minus pops (SLEIGH shifts ST0..ST7, it has no TOP)
 # pseudo registers past SLEIGH's, a byte each, 0 at the entry: 1 where the side may have faulted on its way - a load
 # and a store do not fault and a division yields a value in the model, so a fault only B makes (a NULL check or a
-# zero divisor's check it dropped) would be proven equal by the values alone (review 349baac P1-3). Compared at every
+# zero divisor's check it dropped) would be proven equal by the values alone. Compared at every
 # exit: B may fault only where A may (B faulting less is no difference: the game does not crash there)
 TRAPS = {"TRAP_DIV": 0x7FF010,  # #DE: a zero divisor, or a quotient past its register (INT_MIN / -1)
          "TRAP_NULL": 0x7FF011,  # a load or store through a NULL pointer: its address's non-constant part 0, the
@@ -2000,8 +2000,8 @@ TRAPS = {"TRAP_DIV": 0x7FF010,  # #DE: a zero divisor, or a quotient past its re
          "TRAP_NULL0": 0x7FF012,  # the same of a pointer the entry gives (in.*, arg.*: one value the whole run) - kept
          #                          apart: the same on every arrival at a loop's cut, so carried over it (materialize)
          "TRAP_TBL": 0x7FF013}  # an element of a global (writable data, or outside the image) at an index faults
-#                                 where its address leaves the image's mapped sections (review of ddaeaba #3: B reading
-#                                 tbl[i] before the bounds check A makes) - inside them it reads, it does not fault
+#                                 where its address leaves the image's mapped sections (B reading tbl[i] before
+#                                 the bounds check A makes) - inside them it reads, it does not fault
 TRAP_WHAT = {"TRAP_DIV": "a division by zero or past its register (#DE)",
              "TRAP_NULL": "a load or store through a NULL pointer",
              "TRAP_NULL0": "a load or store through a NULL pointer",
@@ -2119,7 +2119,7 @@ def null_trap(S, addr):
     """a load or store at addr (not the frame's) faults when it is a field of a NULL pointer: the address's
     non-constant part is 0 and its constant within NULL_PAGE - a global's address, an import, the TEB (FS) are no
     pointer of the function's; a constant address in the NULL page faults whatever the way (a NULL the code made
-    itself: MOV EAX,[8] on a way where the compiler knows p is NULL - review of ddaeaba #1)"""
+    itself: MOV EAX,[8] on a way where the compiler knows p is NULL)"""
     k, d = linv(addr)
     if not d and 0 <= k < NULL_PAGE:
         trap(S, "TRAP_NULL0", const(1, 1))
@@ -2164,7 +2164,7 @@ def div_trap(S, op, a, b, q):
     quotient past N bits: unsigned when the dividend's high half is not below the divisor; signed for a dividend that
     is its low half sign-extended (CDQ) only at INT_MIN / -1, else by the quotient itself. The divisor's N bits: an
     extension of N bits or fewer (MOVSX of a short folds into one sext), a constant that fits; another shape - by the
-    quotient itself (review of ddaeaba #2)"""
+    quotient itself"""
     cond = eq(b, const(b.bits, 0))
     h = a.bits // 2
     if op in ("udiv", "sdiv") and h in (8, 16, 32):
@@ -3088,8 +3088,7 @@ class Exec:
     def table_trap(self, S, addr):
         """an element of a global at an index (a constant base past the NULL page, a non-constant part) faults where
         its address leaves the image's mapped sections (TRAP_TBL) - an index past the object inside them reads another
-        object, no fault (an uninterpreted oob(address) of ddaeaba refused B's g_Counts[cls] that A reads at a
-        constant address per case). Not a read-only section's (the image's own tables: jump and byte
+        object, no fault (B's g_Counts[cls] that A reads at a constant address per case). Not a read-only section's (the image's own tables: jump and byte
         tables, literals) nor B's own code and data"""
         k, d = linv(addr)
         if not d or fs0() in d or -NULL_PAGE < signed(k, 32) < NULL_PAGE:
@@ -3523,7 +3522,7 @@ class Exec:
         if c is not None and k is not None:
             # a CBRANCH to the next instruction before the instruction's own control op (REP MOVS/STOS: ECX 0 ends
             # it, else one more round and a branch back to itself): two ways on, not one state - joined, the end of
-            # the repetition would be lost and nothing after the loop compared (a false proof once)
+            # the repetition would be lost and nothing after the loop compared (a false proof)
             import copy
             more = body[k + 1:]
             if whole and c == "BRANCH" and ins.target == a and not any(op[0] == "CBRANCH" for op in more):
@@ -3739,7 +3738,7 @@ class Exec:
     def hidden_inputs(self, t, p):
         """the registers the program's function t reads at its entry by its code that its prototype p does not pass
         (equiv_contract.Contracts.hidden_inputs): a call's inputs as its arguments are - a prototype that misses one
-        hides no argument (review 349baac P2-1)"""
+        hides no argument"""
         c = getattr(self.side, "contracts", None)
         if t is None or c is None:
             return []
@@ -4538,7 +4537,7 @@ class Product:
                     if any(v.esp or v.gen for v in vs):  # a stack address varying around a loop: its symbol is
                         # marked (.stk) - an access, a call or a store through it is out of scope; as a plain symbol
                         # it would read memory, not the frame, and the frame would never be compared (a false
-                        # proof once: REP MOVSD from a local)
+                        # proof: REP MOVSD from a local)
                         p.stackish.add((side, loc))
                     p.general.add((side, loc))
                     p.fixed.pop((side, loc), None)
@@ -5172,7 +5171,7 @@ def outputs(S, proto, contract=None):
 def check_coverage(prod):
     """every cut pair reached from the entry leads on to a return (or a no-return call): a pair whose paths only come
     back to cut pairs that never get out means the walk lost a way on - its outputs were never compared (REP MOVSD's
-    end of the repetition, lost once, made a false proof). Out of scope then, never proven"""
+    end of the repetition lost makes a false proof). Out of scope then, never proven"""
     succ = {p.id: set() for p in prod.pairs.values()}
     for q in prod.pairs.values():
         for src in q.arrivals:
@@ -5281,8 +5280,8 @@ def strip_seh_unlink(m):
 def garbage_only(t):
     """t is bytes of the stack nothing wrote and nothing else (their concatenation, a part of them): every bit of it
     garbage. A value with any defined bit (garbage ANDed, ORed with a constant, a byte of it with defined ones) is
-    not - its defined bits must be compared, so it stays compared whole (review 39c2fc3: OR 0x01000000 over an
-    unset local, a replacement leaving 0x02000000, was proven)"""
+    not - its defined bits must be compared, so it stays compared whole (else OR 0x01000000 over an
+    unset local and a replacement leaving 0x02000000 are proven equal)"""
     if t.op == "s":
         return t.undef
     if t.op == "cat":
@@ -5439,7 +5438,7 @@ def garbage_free(solver, c, a, b, both=False):
     """frame_garbage: a equals b under c for some value of the bytes of A's frame nothing wrote - those a stores or
     hands on as a value (a policy decision: what the original reads from its unset frame
     is free for the replacement). One byte has one value in the whole check, whatever the way: two comparisons of ways
-    one run takes (an arrival at a cut, the exit after it) must not give it two (a review's finding). A byte that
+    one run takes (an arrival at a cut, the exit after it) must not give it two. A byte that
     decides anything - the way c itself, a join's condition, an address - stays as it is, and the comparison stays a
     comparison of everything else. both: only against bytes B too has nothing written in (a location of a cut pair,
     whose class symbol then hides what is done with it later: A deciding by garbage where B decides by its garbage is the
@@ -5497,8 +5496,8 @@ def check_values(prod, protoA, solver, contract=None):
         for kind, c, sa, sb in p.exits:
             where = prod.where(p)
             # where A faults on this way for sure (a NULL page access, #DE - not TRAP_TBL: past the image may be the
-            # heap, a DLL; review of 0613592 #1) the game ends there: what B leaves is not compared - B adding a check
-            # A lacks is no difference (review of ddaeaba #8). Only on a second try: the whole way's condition with
+            # heap, a DLL) the game ends there: what B leaves is not compared - B adding a check
+            # A lacks is no difference. Only on a second try: the whole way's condition with
             # the faults' terms made Z3 give up where the values are equal anyway
             nofault = band(*(eq(reg(sa, t), const(8, 0)) for t in ("TRAP_DIV", "TRAP_NULL", "TRAP_NULL0")))
 

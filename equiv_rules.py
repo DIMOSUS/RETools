@@ -1,5 +1,5 @@
 """equiv_rules.py: the proof rules that only add - narrow knowledge equiv_static and equiv_contract take at a pattern
-they recognise, each with its name and version (design_additive_rules.md, C1).
+they recognise, each with its name and version.
 
 A rule is a function here, called at one place of the core: `if equiv_rules.on(name): d = <rule>(...)`. When it
 gives None the core goes on bit for bit as without it; when it gives a decision, `used(log, name)` notes the fact
@@ -97,8 +97,7 @@ def fact_value(name, version):
 
 def revoked(facts):
     """why a record whose facts name a rule of UNSOUND, one no longer in RULESET, or a version of it above RULESET's (a
-    development branch's: its numbers are not this checker's - literal_pair@2..@4 of the branch squashed into main's
-    @1, review 349baac P3) is unsound, else None"""
+    development branch's: its numbers are not this checker's) is unsound, else None"""
     for k in facts or ():
         if len(k) == 3 and k[0] == "rule" and (k[1], k[2]) in UNSOUND:
             return f"the rule {k[1]}@{k[2]} found unsound"
@@ -643,7 +642,7 @@ def push_slot(following):
       why_matches(EAX_READS + "|" + EDX_READS, "contract_wider"))
 def noreturn_readers(noreturn, returns, addr):
     """True when addr's prototype says noreturn (noreturn: the database's word, a fact read) and its code reaches no
-    RET (returns: the walk of its code) - a wrong flag on a function that returns is no premise (review of 7830d15)"""
+    RET (returns: the walk of its code) - a wrong flag on a function that returns is no premise"""
     return bool(noreturn(addr)) and not returns(addr)
 
 

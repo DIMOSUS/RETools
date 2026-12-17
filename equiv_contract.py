@@ -20,7 +20,7 @@ x87 value (the convention: the stack empty at a call); the caller's own RET and 
 readers in turn (by the bridge's function of the site; an unwind funclet's return the CRT drops; the function itself
 adds none). A switch's cases are followed (jump_table), a register holding an import is that import's call
 (import_in_register). Everything still there is read where that is not known: an indirect call (a callee not known
-may take any register - a callback reading EAX made a false proof once), a jump through a register, a callee without
+may take any register - a callback may read EAX), a jump through a register, a callee without
 the bridge's abi, no bridge, 30000 instructions on one site, a cycle of returns. A function whose address is taken
 is called through a pointer too: by the compiler's convention its EAX and ST0 are read there; its EDX only if the
 whole program shows it (pointer_reads, the closed world: every call through a pointer walked). A call through a
@@ -101,8 +101,8 @@ def _rules_of(log):
 class _OwnLog:
     """a scan with a log of its own (_own_log) for the Contracts and for the Protos they read through - the facts of
     a contract worked out within it (prototypes, call sites, imports, types: noted by Protos) go with that contract's
-    memo, not into the check that asked (review of 7830d15, P2: Protos noted into the check's log, the memo kept
-    none of them, and a later check that took the answer from the memo recorded none)"""
+    memo, not into the check that asked (noted into the check's log, the memo would keep none of them, and a later
+    check that took the answer from the memo would record none)"""
 
     def __init__(self, contracts):
         self.c = contracts
@@ -398,9 +398,9 @@ class Contracts:
         """the 32-bit registers the callee g reads at its entry by its code (the bridge's abi: liveness, a register
         a PUSH only saves not one; "ECX:2" its CX) - EAX and EDX only where a walk of g's code reads them (inputs:
         the abi names them for a path into FATAL too; their walk's facts noted at every answer); None without the
-        bridge. equiv_static keys a call by those its prototype does not pass (review 349baac P2-1: G void(void)
-        reading ESI, A setting it and B not, was proven). A bridge that fails to answer raises (not memoised): no
-        abi is no "nothing hidden" (review of ddaeaba #6)"""
+        bridge. equiv_static keys a call by those its prototype does not pass (else G void(void)
+        reading ESI, A setting it and B not, is proven). A bridge that fails to answer raises (not memoised; no
+        abi is no "nothing hidden")"""
         if self.bridge is None:
             return None
         if self.log is not None:
@@ -1034,7 +1034,7 @@ class Contracts:
         if m in ("mul", "xchg", "imul"):
             imm = ops[-1].imm if m == "imul" and ops[-1].type == X.X86_OP_IMM else None
             return ("n", None) if imm is not None and imm % 3 else "mixed"
-        if m in ("shl", "sal", "shr", "sar"):  # (a shift of a product: 0x18 by SHL after *3, the review saw none)
+        if m in ("shl", "sal", "shr", "sar"):  # (a shift of a product: 0x18 by SHL after *3)
             return "mixed" if cur == "mixed" or cur[0] == "x3" else ("n", None)
         if m == "lea" and ops[1].mem.index:
             o = ops[1].mem
@@ -1974,8 +1974,8 @@ class Contracts:
                         d = d - n if d >= n else None
                 if m == "call":
                     if ops[0].type != X.X86_OP_IMM:  # through a pointer: a callee not known may take any of them
-                        p = self.through_pointer(ins.address, ops[0], X)  # (a callback reading EAX - the
-                        if p is None:                                      # review's case, a false proof) -
+                        p = self.through_pointer(ins.address, ops[0], X)  # (a callback reading EAX: else
+                        if p is None:                                      # a false proof) -
                             take(self.without_edx(pend), at_entry(fl), d, "indirect call")  # unless the journal
                             break                                  # gives the site a prototype, or it is an import's
                         for r, b in args_of(p).items():
