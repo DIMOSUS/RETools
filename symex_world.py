@@ -8,18 +8,16 @@ import csv
 import json
 from pathlib import Path
 
+import equiv_model
 import rt_equiv as E
+import symex_state
+from symex_state import OutOfScope  # noqa: F401
 from retools.core.abi import PURGING
 
 
 def S_conc(e):
     """the value of a constant term, else None (symex_state.conc)"""
-    import symex_state
     return symex_state.conc(e)
-
-
-class OutOfScope(Exception):
-    """the function does something the method does not model"""
 
 
 class Contract:
@@ -59,10 +57,9 @@ class Contract:
     def widths_of(self, prototype):
         """{argument ordinal (the stack words, then regs): the bytes of it the callee takes} for the ones narrower
         than a word - a char's word pushed has bytes the callee never reads (the prototype's sizes, as equiv_static
-        reads them: equiv_static.Proto); {} when the prototype is not read that way (every word compared)"""
+        reads them: equiv_model.Proto); {} when the prototype is not read that way (every word compared)"""
         try:
-            import equiv_static
-            p = equiv_static.Proto(prototype)
+            p = equiv_model.Proto(prototype)
         except Exception:
             return {}
         out = {}
@@ -79,8 +76,7 @@ class Contract:
         """{argument ordinal (the stack words, then regs, as widths_of): its parameter's name} - {} when the prototype
         is not read that way"""
         try:
-            import equiv_static
-            p = equiv_static.Proto(self.prototype)
+            p = equiv_model.Proto(self.prototype)
         except Exception:
             return {}
         out = {}
@@ -184,10 +180,9 @@ class World:
                 not getattr(self.code, "literals", None):
             return None
         if getattr(self, "_lit", None) is None:
-            import equiv_static
-            self._lit = equiv_rules.literal_pairs(equiv_static.Image(self.orig_path), self.code.literals,
+            self._lit = equiv_rules.literal_pairs(equiv_model.Image(self.orig_path), self.code.literals,
                                                   (self.entry, self.end - self.entry))
-            self._cstr = equiv_static.Protos(self.res).cstr
+            self._cstr = equiv_model.Protos(self.res).cstr
         hit = next(((lo, hi, a) for lo, hi, a in self._lit if lo <= v < hi), None)
         if hit is None:
             return None

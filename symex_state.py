@@ -10,7 +10,10 @@ Floating point (x87 in 80 bits, SSE in 32/64) is uninterpreted: an operation is 
 control word (x87) or MXCSR (SSE), equal on both sides only when built the same way. Integer p-code is exact."""
 import z3
 
-import symex_world as W
+
+class OutOfScope(Exception):
+    """the function does something the method does not model"""
+
 
 ESP0 = 0x0019F000  # the entry ESP: a constant, so the frames are concrete addresses (B's frame differs from A's)
 RET_ADDR = 0x0DEAD000  # the return address at [ESP0]: a path ends when it is reached
@@ -198,7 +201,7 @@ class State:
             return self._get(self.uniq, self.uwhole, vn.offset, vn.size, False)
         if sp == "ram":
             return self.load(bv(vn.offset, 32), vn.size)
-        raise W.OutOfScope(f"varnode space {sp}")
+        raise OutOfScope(f"varnode space {sp}")
 
     def write_vn(self, vn, v):
         sp = vn.space.name
@@ -209,7 +212,7 @@ class State:
         elif sp == "ram":
             self.store(bv(vn.offset, 32), vn.size, v)
         else:
-            raise W.OutOfScope(f"varnode space {sp}")
+            raise OutOfScope(f"varnode space {sp}")
 
     # ------------------------------------------------------------ memory
     @staticmethod
@@ -225,7 +228,7 @@ class State:
         if c is not None:
             if c < NULL_PAGE or c >= TOP_USER:
                 if self.side == "A":
-                    raise W.OutOfScope(f"the original accesses 0x{c:08x}")
+                    raise OutOfScope(f"the original accesses 0x{c:08x}")
                 self.valid.append((z3.BoolVal(False), "reads the null page" if c < NULL_PAGE else "reads the top"))
             return
         self.require(z3.UGE(a, bv(NULL_PAGE, 32)), "reads the null page")
@@ -301,7 +304,7 @@ class State:
                     self.cmem[c + i] = z3.simplify(z3.Extract(8 * i + 7, 8 * i, v)) if n > 1 else v
                 return
             if self.w.read_only(c):
-                raise W.OutOfScope(f"writes the read-only 0x{c:08x}")
+                raise OutOfScope(f"writes the read-only 0x{c:08x}")
             a = bv(c, 32)
         teb = c is not None and TEB <= c < TEB + 0x1000  # an SEH frame registered: the address of the frame,
         if teb:  # taken back before the return; the handler is no path of this function
@@ -446,7 +449,7 @@ class State:
             what = ins[0].getUserDefinedOpName()
             if what in ("LOCK", "UNLOCK"):
                 return None
-            raise W.OutOfScope(f"{what} at 0x{self.addr:08x}")
+            raise OutOfScope(f"{what} at 0x{self.addr:08x}")
         if name == "LOAD":
             a = self.read_vn(ins[1])
             self.write_vn(op.output, self.load(a, op.output.size))
@@ -561,7 +564,7 @@ class State:
             return r
         if name.startswith("FLOAT_") or name in ("INT2FLOAT", "FLOAT2FLOAT", "TRUNC"):
             return self.float_op(name, a, bits)
-        raise W.OutOfScope(f"p-code {name} at 0x{self.addr:08x}")
+        raise OutOfScope(f"p-code {name} at 0x{self.addr:08x}")
 
     def float_op(self, name, a, bits):
         """uninterpreted, with the rounding control appended: x87 (an 80-bit operand or result) takes the FPU

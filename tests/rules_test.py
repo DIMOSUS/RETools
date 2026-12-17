@@ -133,7 +133,7 @@ CORE = {
     "equiv_contract.Contracts._after": (("flags_named", "call_flags", "push_slot"),
                                         "d9efd750ed1296b6c7b711ff706d54e5942eb3f424b67f0ce3e72b0d49799185"),
     "symex_world.World.literal_arg": (("literal_pair",),
-                                      "14781b77407ed599709d357c8bdcec0dbc8e13318b3e248526efbeb3b73f315e"),
+                                      "9440f9e3e95c8d3f52c3a04ad9a343cb01fa56f9bd42279e7dea72e6ee771818"),
     "equiv_static.Product.split_lanes": (("reg_lanes",),
                                          "664fa731df6dec09082d80b51d2b2d0ebaa3201a7b6b942fff5cdc36a3cea096"),
     "equiv_static.Product.template": (("reg_lanes",),
