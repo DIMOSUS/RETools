@@ -610,6 +610,26 @@ class Admission(Solution):
         self.assertIn("1 file(s)", quiet(admit.admit, self.cfg, "w1")[1])
         self.assertEqual([r["status"] for r in config.rows(registry.records_path(self.cfg))], ["graph_proven"])
 
+    def test_a_write_that_stops_leaves_the_old_registry(self):
+        self.cfg.evidence.mkdir(exist_ok=True)
+        path = registry.records_path(self.cfg)
+        config.write_rows(path, [{"entry": "0x00401080", "status": "partial", "context": "found"}])
+        before, write = path.read_bytes(), Path.write_text
+
+        def half(p, text, *a, **kw):  # the registry's text stops half-way
+            if path.name not in p.name:
+                return write(p, text, *a, **kw)
+            write(p, text[:len(text) // 2], *a, **kw)
+            raise OSError("disk full")
+
+        with unittest.mock.patch.object(Path, "write_text", half), self.assertRaises(OSError):
+            quiet(admit.admit, self.cfg, "w1")
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual([p.name for p in path.parent.glob("*.tmp")], [])
+        with unittest.mock.patch.object(Path, "write_text", half), self.assertRaises(OSError):
+            config.write_rows(path, [{"entry": "0x00401000"}] * 10)
+        self.assertEqual(path.read_bytes(), before)
+
     def test_not_reviewed_stays(self):
         _, said = quiet(admit.admit, self.cfg, "w1", dry=True)
         self.assertIn("clear.cpp: kept in the wave (not every entry proven or accepted in review: 0x00401040", said)

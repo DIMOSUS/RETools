@@ -22,6 +22,7 @@ A command is a list of words, or {"args": [...], "timeout": seconds}; {python} i
 feature off, and the command that would use it says so; an unknown one is refused."""
 import hashlib
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -45,9 +46,21 @@ def rows(path):
     return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()] if p.exists() else []
 
 
+def write_whole(path, text):
+    """the file's text replaced at once (a file beside it, then renamed): a write that stops half-way leaves the old
+    text"""
+    p = Path(path)
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8", newline="\n")
+        os.replace(tmp, p)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def write_rows(path, items):
-    Path(path).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in items), encoding="utf-8",
-                          newline="\n")
+    write_whole(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in items))
 
 
 def sha256(path):

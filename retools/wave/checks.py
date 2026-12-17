@@ -11,7 +11,7 @@ from pathlib import Path
 
 from retools.wave import link, registry, sources
 from retools.wave.checker import JOBS, Checker, prove_many, unbuilt
-from retools.wave.config import WaveError, rows, sha256, write_rows
+from retools.wave.config import WaveError, rows, sha256, write_rows, write_whole
 
 TRY_JOBS, TRY_BUDGET = 4, 60  # a writer's check, beside the other writers': the dispatcher's has JOBS and the full budget
 
@@ -200,7 +200,7 @@ def header_hashes(cfg, text):
 
 
 def _save(path, lines):
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    write_whole(path, "\n".join(lines) + "\n")
 
 
 def rebind(cfg, apply=False, jobs=JOBS):

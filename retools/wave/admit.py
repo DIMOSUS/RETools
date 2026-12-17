@@ -11,7 +11,7 @@ from pathlib import Path
 from retools.rewrite import buildplan
 from retools.wave import registry, sources
 from retools.wave.checks import header_hashes, keep_inputs
-from retools.wave.config import WaveError, rows, sha256, write_rows
+from retools.wave.config import WaveError, rows, sha256, write_rows, write_whole
 
 ITEM = re.compile(r'^[ \t]*<ClCompile Include="([^"]+)".*$', re.M)
 
@@ -138,7 +138,7 @@ def record_base(cfg, wave):
     old = base_of(wave)
     now = {h.relative_to(cfg.include).as_posix(): sha256(h) for h in sources.headers_under(cfg.include, cfg.naming)}
     now |= {k: v for k, v in old.items() if (wave / "include" / k).exists()}
-    (wave / BASE).write_text(json.dumps(now, indent=0, sort_keys=True) + "\n", encoding="utf-8")
+    write_whole(wave / BASE, json.dumps(now, indent=0, sort_keys=True) + "\n")
 
 
 def base_of(wave):
@@ -207,7 +207,7 @@ def admit(cfg, wave_name, dry=False, take_headers=False, force_headers=False):
         shutil.copyfile(h, dest)
         base[dest.relative_to(cfg.include).as_posix()] = sha256(dest)
     if copy:
-        (wave / BASE).write_text(json.dumps(base, indent=0, sort_keys=True) + "\n", encoding="utf-8")
+        write_whole(wave / BASE, json.dumps(base, indent=0, sort_keys=True) + "\n")
     if not chosen:
         return True
     kept = cfg.evidence / "results" / "waves" / f"{wave_name}.jsonl"
@@ -226,7 +226,7 @@ def admit(cfg, wave_name, dry=False, take_headers=False, force_headers=False):
     path, going = registry.records_path(cfg), {r["addr"] for _, _, rs in chosen for r in rs}
     old = [ln for ln in (path.read_text(encoding="utf-8").splitlines() if path.exists() else []) if ln.strip()]
     old = [ln for ln in old if json.loads(ln)["entry"] not in going]  # a partial record: an investigation, now done
-    path.write_text("".join(ln + "\n" for ln in old + lines), encoding="utf-8", newline="\n")
+    write_whole(path, "".join(ln + "\n" for ln in old + lines))
     return True
 
 
