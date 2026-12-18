@@ -4502,7 +4502,9 @@ class Product:
         equiv_rules.ALIGN_ROUNDS more regions. Every way of it must reach the other side's end under c within them:
         those ends, (kind, condition, state A, state B) as Product.run's exits; else None (the parting stands). A way
         of A on which A has faulted for sure is no way on (check_values: the process ends there, B's leaving is no
-        difference)"""
+        difference). Two ends (a return against a no-return call): None, no side is at a cut"""
+        if isinstance(a[0], str) == isinstance(b[0], str):
+            return None
         (s, t, S), end = ("A",) + a, b[0]
         if isinstance(t, str):
             (s, t, S), end = ("B",) + b, a[0]

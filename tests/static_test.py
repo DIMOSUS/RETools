@@ -1817,8 +1817,8 @@ class RegLanes(unittest.TestCase):
     A = bytes.fromhex("8b442404" "8b4c2408" + LOOP.format(set="b207", test="c9", st="10", add="c2", dec="49"))
     B = bytes.fromhex("8b442404" "8b542408" + LOOP.format(set="b507", test="d2", st="28", add="c5", dec="4a"))
 
-    def check(self, a, b, proto, disabled=(), g=None):
-        """g: G's code at 0x401060, int __fastcall G(int a, int b)"""
+    def check(self, a, b, proto, disabled=(), g=None, gproto="int __fastcall G(int a, int b)"):
+        """g: G's code at 0x401060, of the prototype gproto"""
         import struct
         import tempfile
         import equiv_rules
@@ -1828,7 +1828,7 @@ class RegLanes(unittest.TestCase):
         binary = out / "original.exe"
         binary.write_bytes(pe32({".text": (a if g is None else a.ljust(0x60, b"\xcc") + g, 0x60000020)},
                                 entry=".text"))
-        sigs = f'0x00401000,F,"{proto}"\n' + ('0x00401060,G,"int __fastcall G(int a, int b)"\n' if g else "")
+        sigs = f'0x00401000,F,"{proto}"\n' + (f'0x00401060,G,"{gproto}"\n' if g else "")
         (out / "names_signatures.csv").write_text("address,function,prototype\n" + sigs)
         (out / "names.csv").write_text("address,kind,name\n0x00401000,func,F\n" +
                                        ("0x00401060,func,G\n" if g else ""))
@@ -2533,6 +2533,16 @@ class Alignment(unittest.TestCase):
         self.assertEqual(self.check(a, self.LIST_B, self.LIST)["verdict"], "not proven")
         a = self.LIST_A.replace(bytes.fromhex("85c97407"), bytes.fromhex("85c97507"))  # past the first node when none
         self.assertEqual(self.check(a, self.LIST_B, self.LIST)["verdict"], "not proven")
+
+    def test_a_return_against_a_no_return_call(self):
+        """the sides part with neither at a cut (one at a no-return call, the other at its return): not proven as
+        without the alignments - no side to run on"""
+        import struct
+        call = lambda at: b"\xe8" + struct.pack("<i", 0x401060 - at - 5) + b"\xc3"  # noqa: E731
+        for x, y in ((call(0x401000), b"\xc3"), (b"\xc3", call(0x800000))):
+            r = self.check(x, y, "void __cdecl F(void)", g=b"\xcc", gproto="noreturn void __cdecl G(void)")
+            self.assertEqual(r["verdict"], "not proven", r.get("why"))
+            self.assertIn("two sides part", r["why"])
 
     def test_the_shifts_tried(self):
         import equiv_rules

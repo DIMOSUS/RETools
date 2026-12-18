@@ -199,7 +199,7 @@ CORE = {
     "equiv_static.check": (("reg_lanes",),
                            "f83acb5c529dba27dbd607cd7722562a511353e999bdf3fa8e170f2381f191ac"),
     "equiv_static.Product.align": (("align_steps",),
-                                   "d9577c547f3c4bb106a7c922a50501bfae0af1bafc319ce90b00050a0e1af4fd"),
+                                   "84fc6a2975c87bfee83f2f08c7038aaced8316a1c9ba28dd9f27a6351d50dce6"),
     "equiv_static.Product.walk": (("align_shift",),
                                   "dc19efe035eadd9736f3a31724540e04970102663c9214add40b0ee91cdf9def"),
     "equiv_static.attempts": (("align_steps", "align_shift"),
