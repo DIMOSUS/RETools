@@ -42,7 +42,9 @@ def slot(k, code):
 # TEST ECX,ECX; JZ l; MOV EDX,1; JMP m; l: MOV EDX,2; m: XOR EAX,EAX; CALL F5; RET.
 # 12 (J takes 10 and 11): G(extra, a) - MOV EAX,[ESP+4]; ADD EAX,[ESP+8]; RET 8.  13: X(a) - POP EDX; PUSH 42; PUSH
 # EDX; JMP G (adds an argument under the return address: removes 4).  14: Y(extra, a) - JMP G (removes G's 8).
-FUNCS = ["Main", "F0", "F1", "F2", "F3", "F4", "F5", "A", "B", "T", "J", None, "G", "X", "Y"]
+# 15: R(a) - PUSH EBP; MOV EBP,ESP; AND ESP,-8; PUSH ECX (room for a local); MOV ECX,[EBP+8]; MOV EAX,ECX;
+# MOV ESP,EBP; POP EBP; RET (MSVC's aligned frame: the pushed ECX is never read).
+FUNCS = ["Main", "F0", "F1", "F2", "F3", "F4", "F5", "A", "B", "T", "J", None, "G", "X", "Y", "R"]
 CODE = slot(0, b"\xba\x01\x00\x00\x00" + call(at(0) + 5, at(1)) + b"\xc3")
 for k in range(1, 6):
     CODE += slot(k, call(at(k), at(k + 1)) + b"\xc3")
@@ -56,6 +58,7 @@ CODE = CODE.ljust(0x10 * 12, b"\xcc")
 CODE += slot(12, b"\x8b\x44\x24\x04\x03\x44\x24\x08\xc2\x08\x00")
 CODE += slot(13, b"\x5a\x6a\x2a\x52\xe9" + struct.pack("<i", at(12) - (at(13) + 9)))
 CODE += slot(14, b"\xe9" + struct.pack("<i", at(12) - (at(14) + 5)))
+CODE += slot(15, b"\x55\x8b\xec\x83\xe4\xf8\x51\x8b\x4d\x08\x8b\xc1\x8b\xe5\x5d\xc3")
 
 
 def cli(*argv):
@@ -112,6 +115,9 @@ class Registers(unittest.TestCase):
     def test_a_tail_jump_reads_what_its_target_reads(self):
         self.assertEqual(self.inputs("T"), ["EDX"])
 
+    def test_push_ecx_making_room_for_a_local_is_no_ecx_argument(self):
+        self.assertEqual(self.inputs("R"), [])
+
     def test_call_sites(self):
         """abi with sites: true - what each site sets, passes on from its caller's entry, EAX, a tail jump"""
         self.assertNotIn("call_sites", self.abi("F0"))  # asked without: the answer as it was
@@ -129,6 +135,12 @@ class Registers(unittest.TestCase):
         r = self.bridge.call("signature", at=f"0x{at(FUNCS.index(n)):x}", prototype=proto)
         self.assertFalse(r.get("error"), r)
         return r
+
+    def test_a_function_rt_makes_has_the_purge_its_rets_show(self):
+        # made by mkfunc in an analysed program (no stack analysis runs then): G's RET 8, X's jump to G after a push
+        self.assertEqual(self.bridge.call("resolve", at=f"0x{at(FUNCS.index('G')):x}")["stack_purge"], 8)
+        self.assertEqual(self.bridge.call("resolve", at=f"0x{at(FUNCS.index('X')):x}")["stack_purge"], 4)
+        self.assertEqual(self.bridge.call("resolve", at=f"0x{at(FUNCS.index('F5')):x}")["stack_purge"], 0)
 
     def test_a_tail_jump_removes_its_targets_purge_less_what_it_pushed(self):
         # X pushes an argument under its return address and jumps to G (RET 8) - X removes 4, not 8

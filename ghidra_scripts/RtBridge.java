@@ -1662,7 +1662,7 @@ public class RtBridge extends GhidraScript {
       if (currentProgram.getListing().getInstructionAt(x) == null) new DisassembleCommand(x, null, true).applyTo(currentProgram);
       CreateFunctionCmd cmd = new CreateFunctionCmd(x);
       if (!cmd.applyTo(currentProgram)) throw new RuntimeException("can't create function: " + cmd.getStatusMsg());
-      f = fm.getFunctionAt(x);
+      f = made(x);
     }
     String logged;
     if (f != null && !kind.equals("label")) {
@@ -1978,7 +1978,7 @@ public class RtBridge extends GhidraScript {
         if (f == null) {
           if (l.getInstructionAt(x) == null) new DisassembleCommand(x, null, true).applyTo(currentProgram);
           new CreateFunctionCmd(x).applyTo(currentProgram);
-          f = fm.getFunctionAt(x);
+          f = made(x);
         }
         if (f != null) restoreName(f.getSymbol(), s(after, "name"), "USER_DEFINED");
       }
@@ -2212,6 +2212,17 @@ public class RtBridge extends GhidraScript {
   int knownPurge(Function f) {
     int r = retPurge(f);
     return r != Function.UNKNOWN_STACK_DEPTH_CHANGE ? r : f.getStackPurgeSize();
+  }
+
+  /** a function made here (the bridge runs no analysis: Ghidra's stack analysis never sees it) gets the purge its
+   *  RETs show, where Ghidra has none - else its callers' stack is unknown to the decompiler and to rt abi */
+  Function made(Address x) throws Exception {
+    Function f = currentProgram.getFunctionManager().getFunctionAt(x);
+    if (f != null && f.getStackPurgeSize() == Function.UNKNOWN_STACK_DEPTH_CHANGE) {
+      int rp = retPurge(f);
+      if (rp != Function.UNKNOWN_STACK_DEPTH_CHANGE) f.setStackPurgeSize(rp);
+    }
+    return f;
   }
 
   /** the purge every RET of the function agrees on, unknown if they differ; with no RET at all (it leaves only by
@@ -2888,6 +2899,7 @@ public class RtBridge extends GhidraScript {
     if (currentProgram.getFunctionManager().getFunctionAt(x) == null) {
       CreateFunctionCmd cmd = new CreateFunctionCmd(x);
       if (!cmd.applyTo(currentProgram)) throw new RuntimeException("can't create function: " + cmd.getStatusMsg());
+      made(x);
     }
     if (a.has("name") && !str(a, "name", "").isBlank()) { a.addProperty("kind", "func"); return rename(a); }
     log(x, "func", "", ""); // an unnamed function: rt apply recreates it (mkfunc)
