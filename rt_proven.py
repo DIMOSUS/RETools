@@ -39,8 +39,14 @@ def use(naming):
     return NAMING
 
 
+NO_NAMING = ("no solution's names: pass sol=<solution folder> to shipped_body, or call rt_proven.use(<solution folder>) "
+             "once (the source has no REPLACE line of its own to take the prefix from)")
+
+
 def naming():
-    return NAMING or Naming()
+    if NAMING is None:
+        raise ValueError(NO_NAMING)
+    return NAMING
 UNPROVEN_DIR = ("unproven", "static")
 RECORDS = "proven_static.jsonl"
 TAG = "RT: proven-static"
@@ -925,8 +931,10 @@ def shipped_body(text, ea, fn, hook=None, naming=None, sol=None):
     defined, the entry replaced by its function - through the header's RT_HOOK_Name (hook_of) for a register
     convention. The names: naming, else a source's own REPLACE line's prefix, else the solution's (sol's
     gen/solution.json; without sol the ones use() set)"""
-    nm = naming or (Naming.of_solution(sol, default=True) if sol is not None else NAMING or Naming())
     own = own_prefix(text, ea)
+    if naming is None and sol is None and NAMING is None and not own:
+        raise ValueError(f"shipped_body 0x{ea:08x}: " + NO_NAMING)
+    nm = naming or (Naming.of_solution(sol, default=True) if sol is not None else NAMING or Naming())
     if naming is None and own and own != nm.prefix:
         nm = nm.with_(prefix=own, types_header="", replace_header="", support_source="", driver="", section="",
                       asm_header="")

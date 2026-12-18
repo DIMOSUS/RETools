@@ -24,6 +24,8 @@ import rt_proven  # noqa: E402
 import rt_vs  # noqa: E402
 from retools.core.naming import Naming  # noqa: E402
 
+rt_proven.use(Naming())  # these tests' solution has the default names (RT)
+
 EA = 0x00401000
 TAG = f"{EA:08x}"
 SRC = f'#include "rttypes.h"\nextern "C" int __cdecl F_{TAG}(int a)\n{{\n\treturn a;\n}}\n'

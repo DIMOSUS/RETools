@@ -19,6 +19,8 @@ sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).
 import rt_proven  # noqa: E402
 import rt_vs  # noqa: E402
 from retools.core.naming import Naming  # noqa: E402
+
+rt_proven.use(Naming())  # these tests' solution has the default names (RT)
 F = 0x00401ab0
 SOURCE = """#include "rttypes.h"
 
@@ -112,6 +114,30 @@ class FactsReader(unittest.TestCase):
 
 
 class Shipping(unittest.TestCase):
+    def test_no_silent_default_names(self):
+        text = "int F_00401ab0(int x) { return x; }\n"
+        saved = rt_proven.NAMING
+        try:
+            rt_proven.NAMING = None
+            with self.assertRaises(ValueError) as e:
+                rt_proven.shipped_body(text, F, "F_00401ab0")
+            self.assertIn("sol=<solution folder>", str(e.exception))
+            self.assertIn("rt_proven.use(", str(e.exception))
+            with self.assertRaises(ValueError):
+                rt_proven.naming()
+            own = text + "X3_REPLACE(0x00401ab0, F_00401ab0);\n"  # an own prefix decides without a solution
+            self.assertEqual(rt_proven.shipped_body(own, F, "F_00401ab0"), "#define X3_SELF_00401ab0\n" + own)
+            with tempfile.TemporaryDirectory() as d:  # sol= and use() give the solution's prefix
+                (Path(d) / "gen").mkdir()
+                (Path(d) / "gen" / "solution.json").write_text(json.dumps({"prefix": "X3"}),
+                                                               encoding="utf-8")
+                by_sol = rt_proven.shipped_body(text, F, "F_00401ab0", sol=d)
+                self.assertIn("#define X3_SELF_00401ab0\n", by_sol)
+                rt_proven.use(d)
+                self.assertEqual(rt_proven.shipped_body(text, F, "F_00401ab0"), by_sol)
+        finally:
+            rt_proven.NAMING = saved
+
     def test_the_function_and_its_convention(self):
         self.assertEqual(rt_proven.function_of(SOURCE, F), ("Obj_Clear_00401ab0", None))
         # a member: its qualified name, the entry behind rt_replace.h's RT_MEMBER thunk (__fastcall ECX, EDX unused)

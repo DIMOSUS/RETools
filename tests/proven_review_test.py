@@ -20,6 +20,8 @@ import rt_proven  # noqa: E402
 import rt_vs  # noqa: E402
 from retools.core.naming import Naming  # noqa: E402
 
+rt_proven.use(Naming())  # these tests' solution has the default names (RT)
+
 HEADERS = ["gen/rttypes.h", "gen/demo.h", "include/rt_replace.h"]
 G_FN = "Get_00402000"
 G_HOOK = ("G", """#define RT_HOOK_G(impl) \\
