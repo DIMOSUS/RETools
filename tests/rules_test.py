@@ -61,6 +61,8 @@ PINS = {
     "merge_more": (1, "622486ab51b08d753bbff3e13a2a19845088bd2457437ba8309e7c982771083d"),
     "table_word": (1, "f551578fd8b3a0074ab610040675060d9051d4a22c131e2106c132de0feeca34"),
     "wrapper_follow": (2, "87de0abff6e4f4ca6c7614c7a66554bab687e129b10dae9f856c6ab008f88d8c"),
+    "align_steps": (1, "75cda4960310351c9742f4c48ec3901699b19c2811dbac2da9f59a9a31f3f531"),
+    "align_shift": (1, "7f82208469df318d78cd81d6c6299a6e08419cf4b3e00ff35915665c320d33b8"),
 }
 
 # the places of the core a rule's meaning rests on beyond its body (a loosening edit there would change no rule's
@@ -196,6 +198,12 @@ CORE = {
         "1647408fabff2cee1499b4f3e2210a6249bd64a34cfe026bbed420493e75b08d"),
     "equiv_static.check": (("reg_lanes",),
                            "f83acb5c529dba27dbd607cd7722562a511353e999bdf3fa8e170f2381f191ac"),
+    "equiv_static.Product.align": (("align_steps",),
+                                   "d9577c547f3c4bb106a7c922a50501bfae0af1bafc319ce90b00050a0e1af4fd"),
+    "equiv_static.Product.walk": (("align_shift",),
+                                  "dc19efe035eadd9736f3a31724540e04970102663c9214add40b0ee91cdf9def"),
+    "equiv_static.attempts": (("align_steps", "align_shift"),
+                              "ec1f9644b762d87cc96d9757ece3ea586e067b8c452b0f723c71c3e53cfb60ec"),
 }
 
 

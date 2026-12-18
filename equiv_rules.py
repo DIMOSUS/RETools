@@ -562,6 +562,42 @@ def merge_more():
     return True
 
 
+ALIGN_ROUNDS = 8  # the regions (cut to cut) a side at a cut runs on to meet the other side's end
+ALIGN_MOST = 32  # the regions in all, every way counted
+ALIGN_MS = 2000  # the Z3 limit of its question "no way left" (unknown: the parting stands)
+
+
+@rule("align_steps", 1,
+      "where the sides part with one at a cut and the other at its end (a return, a no-return call), the side at the cut "
+      "runs on from its exact state there, cut to cut, at most ALIGN_ROUNDS regions: when every way of it under the "
+      "parting's condition reaches the same kind of end, those ends are compared as any other (values, memory, faults); "
+      "a way still at a cut after them, or at another end, leaves the parting standing. A loop the other compiler "
+      "unrolled, peeled or split in two. Trust added: none - more of the same exact execution, no invariant assumed",
+      why_matches(r"two sides part: A to (EXIT|NORET), B to cut|two sides part: A to cut 0x[0-9a-f]+, B to (EXIT|NORET)"),
+      data=("ALIGN_ROUNDS", "ALIGN_MOST", "ALIGN_MS"))
+def align_steps():
+    """the bounds of the core's Product.align: regions per way, regions in all, Z3's ms"""
+    return ALIGN_ROUNDS, ALIGN_MOST, ALIGN_MS
+
+
+ALIGN_SHIFTS = 6  # the checks again with a shifted pairing, at most
+
+
+@rule("align_shift", 1,
+      "where the sides part at loops under the default cuts, the check again with one loop of one side paired shifted: "
+      "'stride' - every arrival at its cut runs on one more region (two of its rounds to one of the other side's: a "
+      "string compare of 1 byte a round against one of 2), 'peel' - an arrival from outside the loop does (its first "
+      "round against the other side's peeled one). Every way of both regions run exactly, the invariant at the pair "
+      "found and checked as at any other. Trust added: none - another pairing of the same exact ways",
+      why_matches(LOOP_REFUSALS), data=("ALIGN_SHIFTS",))
+def align_shift(why, heads):
+    """the shifted pairings to try for a refusal of the default cuts (why) at the loops heads {side: [header]}:
+    [(side, header, mode)], peel first"""
+    if re.search(LOOP_REFUSALS, why or "") is None:
+        return []
+    return [(s, h, m) for m in ("peel", "stride") for s in ("A", "B") for h in heads.get(s, ())][:ALIGN_SHIFTS]
+
+
 @rule("euf_tier", 1,
       "where Z3 gives no answer on the query with memory as arrays, the same query with memory an uninterpreted sort and "
       "load, store and call uninterpreted functions: a weaker formula - every model of the real one is a model of it - so "

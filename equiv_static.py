@@ -3883,8 +3883,10 @@ class Product:
     SEED_ROUNDS, SEED_TOTAL = 3, 6  # how many times attempts starts a product again with the hypotheses of the one
     # before: for one choice of cuts, in all
 
-    def __init__(self, exA, cfgA, exB, cfgB, solver, log=None, seeds=None):
+    def __init__(self, exA, cfgA, exB, cfgB, solver, log=None, seeds=None, shift=None, align=False):
         self.ex = {"A": exA, "B": exB}
+        self.align_on = align  # align_steps: the sides parting at a cut and an end are run on (Product.align)
+        self.shift = shift or {}  # align_shift: side -> (loop header, "stride" | "peel")
         self.cfg = {"A": cfgA, "B": cfgB}
         self.solver = solver
         self.pairs = {}
@@ -4494,6 +4496,75 @@ class Product:
             set_reg(S, "TRAP_NULL0", p.traps[side])
         return S
 
+    def align(self, c, a, b):
+        """align_steps: A and B part under c, one at a cut, the other at a return or a no-return call - the side at
+        the cut is run on from its state there (no invariant: the exact state of these ways) for at most
+        equiv_rules.ALIGN_ROUNDS more regions. Every way of it must reach the other side's end under c within them:
+        those ends, (kind, condition, state A, state B) as Product.run's exits; else None (the parting stands). A way
+        of A on which A has faulted for sure is no way on (check_values: the process ends there, B's leaving is no
+        difference)"""
+        (s, t, S), end = ("A",) + a, b[0]
+        if isinstance(t, str):
+            (s, t, S), end = ("B",) + b, a[0]
+        rounds, most, ms = equiv_rules.align_steps()
+
+        def none(conds):
+            """no way of conds can be taken (Z3 within ms)"""
+            x = bor(*conds) if len(conds) > 1 else conds[0]
+            if is_c(x) or self.solver.prop_unsat(x):
+                return is_c(x, 0) or not is_c(x)
+            return str(self.solver.check(z(x) == 1, ms=ms)[0]) == "unsat"
+        ends, front, spent = [], [(c, t, S)], 0
+        for _ in range(rounds):
+            nxt, wrong = [], []
+            for cc, n, st in front:
+                spent += 1
+                if spent > most:
+                    return None
+                try:
+                    T = explore(self.ex[s], self.cfg[s], n, st.copy())
+                except (NotProven, OutOfScope):
+                    return None
+                for t2, (c2, s2) in T.items():
+                    c3 = band(cc, c2)
+                    if is_c(c3, 0):
+                        continue
+                    if t2 == end:
+                        ends.append((end, c3, s2, b[1]) if s == "A" else (end, c3, a[1], s2))
+                    elif isinstance(t2, str):
+                        wrong.append(c3)
+                    else:
+                        if s == "A":
+                            c3 = band(c3, *(eq(reg(s2, x), const(8, 0)) for x in ("TRAP_DIV", "TRAP_NULL", "TRAP_NULL0")))
+                        if not is_c(c3, 0):
+                            nxt.append((c3, t2, s2))
+            if wrong and not none(wrong):
+                return None
+            if not nxt or none([x[0] for x in nxt]):
+                return [e for e in ends if self.solver.sat(e[1]) is not False]
+            front = nxt
+        return None
+
+    def walk(self, s, node, S):
+        """explore side s from node; align_shift: the ways that reach the cut of the loop of self.shift run on one
+        more region from it - "stride": every arrival (its rounds two at a time against the other side's one),
+        "peel": an arrival from outside the loop (its first round against the other side's peeled one). The ways of
+        both regions, exactly; where the second ends is their target"""
+        T = explore(self.ex[s], self.cfg[s], node, S)
+        h, mode = self.shift.get(s, (None, None))
+        on = [t for t in T if h is not None and not isinstance(t, str) and self.cfg[s].cut_of.get(t) == h and
+              (mode == "stride" or node not in self.cfg[s].loops[h])]
+        if not on:
+            return T
+        ins = {t: [v] for t, v in T.items() if t not in on}
+        for n in on:
+            c1, S1 = T[n]
+            for t, (c2, S2) in explore(self.ex[s], self.cfg[s], n, S1.copy()).items():
+                cc = band(c1, c2)
+                if not is_c(cc, 0):
+                    ins.setdefault(t, []).append((cc, S2))
+        return {t: (bor(*[c for c, _ in v]), join(v)) if len(v) > 1 else v[0] for t, v in ins.items()}
+
     def run(self, limit=400):
         entry = self.pair(("ENTRY", "ENTRY"))
         work = [entry]
@@ -4510,7 +4581,7 @@ class Product:
                      "B": self.cfg["B"].entry if p.key[1] == "ENTRY" else p.key[1]}
             try:
                 ver = p.version
-                T = {s: explore(self.ex[s], self.cfg[s], nodes[s], self.materialize(p, s)) for s in ("A", "B")}
+                T = {s: self.walk(s, nodes[s], self.materialize(p, s)) for s in ("A", "B")}
                 p.exits = []
                 touched = []
                 involved = {s: [n for n in [nodes[s]] + list(T[s]) if not isinstance(n, str)] for s in ("A", "B")}
@@ -4533,6 +4604,13 @@ class Product:
                         if sat is False:
                             continue
                         if kinds[0] != kinds[1]:
+                            ends = self.align(c, (ta, sa), (tb, sb)) if self.align_on and \
+                                equiv_rules.on("align_steps") else None
+                            if ends is not None:
+                                p.exits.extend(ends)
+                                equiv_rules.used(getattr(self.ex["B"].side.protos, "log", None), "align_steps")
+                                FIRED.add("align_steps")
+                                continue
                             f = lambda t: t if isinstance(t, str) else f"cut 0x{t[1]:08x}"
                             why = f"from {self.where(p)} the two sides part: A to {f(ta)}, B to {f(tb)}" + \
                                 ("" if sat else " (Z3: unknown)")
@@ -5001,17 +5079,31 @@ def check_values(prod, protoA, solver, contract=None):
 
 def attempts(cA, cB, A, B, proto, solver, limit, res, budget=40, contract=None):
     """the product under the default cuts; when the sides part at loops, the same check again with other cut points
-    for the loops involved (every attempt is a whole check: a choice can only make a proof possible)"""
+    for the loops involved (every attempt is a whole check: a choice can only make a proof possible). When none is
+    proven: the default cuts again with the sides aligned (align_steps), then with one loop paired shifted
+    (align_shift) - a function proven before them is proven as before, without their facts"""
     tried, first, last, reruns = set(), None, None, 0
-    queue = [({}, {})]
-    while queue:
-        chA, chB = queue.pop(0)
-        key = (tuple(sorted(chA.items())), tuple(sorted(chB.items())))
+    queue = [({}, {}, {}, False)]
+    aligned = False
+    while True:
+        if not queue or len(tried) > budget:
+            if aligned or first is None or not (equiv_rules.on("align_steps") or equiv_rules.on("align_shift")):
+                break
+            aligned, budget = True, len(tried) + 1 + equiv_rules.ALIGN_SHIFTS
+            cA.choose({})
+            cB.choose({})
+            hs = {s: sorted({c.cut_of[n] for n in first.nodes[s] if n in c.cut_of}) for s, c in (("A", cA), ("B", cB))}
+            queue = [({}, {}, {}, True)] if equiv_rules.on("align_steps") else []
+            if equiv_rules.on("align_shift"):
+                queue += [({}, {}, {s: (h, mode)}, False) for s, h, mode in equiv_rules.align_shift(first.why, hs)]
+            continue
+        chA, chB, shift, align = queue.pop(0)
+        key = (tuple(sorted(chA.items())), tuple(sorted(chB.items())), tuple(sorted(shift.items())), align)
         if key in tried:
             continue
         tried.add(key)
         if len(tried) > budget:
-            break
+            continue
         try:
             cA.choose(chA)
             cB.choose(chB)
@@ -5022,12 +5114,15 @@ def attempts(cA, cB, A, B, proto, solver, limit, res, budget=40, contract=None):
         for _ in range(Product.SEED_ROUNDS + 1):  # (loop_relation: again with what the last one learned, classes whole)
             if seeds is not None:
                 reruns += 1
-            prod = Product(Exec(A, solver), cA, Exec(B, solver), cB, solver, seeds=seeds)
+            prod = Product(Exec(A, solver), cA, Exec(B, solver), cB, solver, seeds=seeds, shift=shift, align=align)
             try:
                 prod.run(limit)
                 check_coverage(prod)
                 check_exits(prod, proto, solver, contract)
                 res["attempts"] = len(tried)
+                if shift:
+                    equiv_rules.used(getattr(B.protos, "log", None), "align_shift")
+                    FIRED.add("align_shift")
                 return prod
             except NotProven as e:
                 if first is None:
@@ -5036,7 +5131,11 @@ def attempts(cA, cB, A, B, proto, solver, limit, res, budget=40, contract=None):
                 seeds = prod.learned() if equiv_rules.on("loop_relation") and reruns < Product.SEED_TOTAL else None
                 if seeds is None:
                     break
-        if last is not None:
+            except OutOfScope:  # an aligned walk past what the checker takes: not proven as without it
+                if not aligned or DEADLINE[0] is not None and time.time() > DEADLINE[0]:
+                    raise
+                break
+        if last is not None and not aligned:
             e = last
             hs = {s: sorted({c.cut_of[n] for n in e.nodes[s] if n in c.cut_of})
                   for s, c in (("A", cA), ("B", cB))}
@@ -5051,7 +5150,7 @@ def attempts(cA, cB, A, B, proto, solver, limit, res, budget=40, contract=None):
                 nA, nB = dict(chA), dict(chB)
                 for (s, h, _), i in zip(axes, combo):
                     (nA if s == "A" else nB)[h] = i
-                queue.append((nA, nB))
+                queue.append((nA, nB, {}, False))
     res["attempts"] = len(tried)
     raise first
 

@@ -2472,6 +2472,77 @@ class SolutionSection(unittest.TestCase):
         self.assertEqual(self.image([text, rsrc, placed]).solution(), placed)  # with_code
 
 
+class Alignment(unittest.TestCase):
+    """align_steps, align_shift on made-up loops one compiler shaped otherwise: unrolled, peeled, two bytes a round"""
+    check = RegLanes.check
+    # p[0..2] = 0: the original three stores, the replacement a loop of three rounds
+    FILL = "void __cdecl F(int *p)"
+    FILL_A = bytes.fromhex("8b442404" "c70000000000" "c7400400000000" "c7400800000000" "c3")
+    FILL_B = bytes.fromhex("8b542404" "33c0" "c7048200000000" "40" "83f803" "7cf3" "c3")
+    # strcmp(a, b) inlined: the original 2 bytes a round, the replacement 1
+    CMP = "int __cdecl F(char *a, char *b)"
+    CMP_A = bytes.fromhex("8b4c2404" "8b442408" "8a11" "3a10" "7519" "84d2" "7412" "8a5101" "3a5001" "750d" "83c102"
+                          "83c002" "84d2" "75e4" "33c0" "c3" "1bc0" "83d8ff" "c3")
+    CMP_B = bytes.fromhex("8b4c2404" "8b442408" "8a11" "3a10" "7509" "41" "40" "84d2" "75f4" "33c0" "c3" "1bc0" "83d8ff"
+                          "c3")
+    # the length of a list: the original peels the first node, the replacement walks from the head
+    LIST = "int __cdecl F(void **p)"
+    LIST_A = bytes.fromhex("8b4c2404" "33c0" "85c9" "7412" "b801000000" "8b09" "85c9" "7407" "40" "8b09" "85c9" "75f9"
+                           "c3")
+    LIST_B = bytes.fromhex("8b4c2404" "33c0" "85c9" "7407" "40" "8b09" "85c9" "75f9" "c3")
+
+    def proven(self, a, b, proto, name):
+        r = self.check(a, b, proto)
+        self.assertEqual(r["verdict"], "proven", r.get("why"))
+        self.assertIn(name, [f[1] for f in r["facts"] if f[0] == "rule"])
+        off = self.check(a, b, proto, disabled=(name,))
+        self.assertEqual(off["verdict"], "not proven")
+        self.assertIn("two sides part", off["why"])
+        import equiv_rules
+        self.assertTrue(equiv_rules.RULESET[name].selects(off), off["why"])
+
+    def test_a_loop_the_other_side_unrolled(self):
+        self.proven(self.FILL_A, self.FILL_B, self.FILL, "align_steps")
+
+    def test_another_trip_count_is_refused(self):
+        for n in ("02", "04", "64"):  # one store short, one too many, more rounds than ALIGN_ROUNDS
+            b = self.FILL_B.replace(bytes.fromhex("83f803"), bytes.fromhex("83f8" + n))
+            self.assertEqual(self.check(self.FILL_A, b, self.FILL)["verdict"], "not proven", n)
+        b = self.FILL_B.replace(bytes.fromhex("c7048200000000"), bytes.fromhex("c7048201000000"))  # another value
+        self.assertEqual(self.check(self.FILL_A, b, self.FILL)["verdict"], "not proven")
+
+    def test_a_string_compare_of_two_bytes_a_round(self):
+        self.proven(self.CMP_A, self.CMP_B, self.CMP, "align_shift")
+        self.proven(self.CMP_B, self.CMP_A, self.CMP, "align_shift")
+
+    def test_another_compare_is_refused(self):
+        swapped = self.CMP_B.replace(bytes.fromhex("8a113a10"), bytes.fromhex("8a103a11"))  # the sign the other way
+        later = self.CMP_B.replace(bytes.fromhex("8b4c2404"), bytes.fromhex("8b4c2405"))  # a from its byte 1
+        no_end = self.CMP_A.replace(bytes.fromhex("83c00284d275e4"), bytes.fromhex("83c00290907fe4"))  # byte 1's 0
+        signed = self.CMP_B.replace(bytes.fromhex("1bc0"), bytes.fromhex("19c0"))  # SBB EAX,EAX's other encoding
+        for a, b in ((self.CMP_A, swapped), (self.CMP_A, later), (no_end, self.CMP_B)):
+            self.assertEqual(self.check(a, b, self.CMP)["verdict"], "not proven")
+        self.assertEqual(self.check(self.CMP_A, signed, self.CMP)["verdict"], "proven")
+
+    def test_a_peeled_first_round(self):
+        self.proven(self.LIST_A, self.LIST_B, self.LIST, "align_shift")
+        self.proven(self.LIST_B, self.LIST_A, self.LIST, "align_shift")
+
+    def test_another_peel_is_refused(self):
+        a = self.LIST_A.replace(bytes.fromhex("b801000000"), bytes.fromhex("b802000000"))  # the first node counted twice
+        self.assertEqual(self.check(a, self.LIST_B, self.LIST)["verdict"], "not proven")
+        a = self.LIST_A.replace(bytes.fromhex("85c97407"), bytes.fromhex("85c97507"))  # past the first node when none
+        self.assertEqual(self.check(a, self.LIST_B, self.LIST)["verdict"], "not proven")
+
+    def test_the_shifts_tried(self):
+        import equiv_rules
+        heads = {"A": ["h1"], "B": ["h2", "h3"]}
+        self.assertEqual(equiv_rules.align_shift("memory at the return differs (from (A ENTRY, B ENTRY))", heads), [])
+        got = equiv_rules.align_shift("from (A ENTRY, B ENTRY) the two sides part: A to EXIT, B to cut 0x0080000e", heads)
+        self.assertEqual(got[:3], [("A", "h1", "peel"), ("B", "h2", "peel"), ("B", "h3", "peel")])
+        self.assertLessEqual(len(got), equiv_rules.ALIGN_SHIFTS)
+
+
 class Budget(unittest.TestCase):
     """check(..., budget_s): a check past its wall-clock budget ends out of scope, and the budget ends with it"""
 
