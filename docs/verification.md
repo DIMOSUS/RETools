@@ -134,7 +134,13 @@ does not fit the replacement's frame is a difference. **That is an assumption, n
   A switch reads its jump table; an index past it must be unreachable.
 - **Loops.** Natural loops only (irreducible: out of scope), one cut each. The programs are walked as a product from cut pair to
   cut pair; each pair has an inductive invariant found from its arrivals (a location keeping one term, or classes of locations equal
-  on both sides, refined until stable, Houdini-style). A cut pair from which no return is reached is out of scope. `REP MOVS/STOS`
+  on both sides, refined until stable, Houdini-style). A cut pair from which no return is reached is out of scope.
+  When no choice of cuts proves a function, two alignments are tried, each a rule: where one side is at a cut and the
+  other at its return (a loop the other compiler unrolled or peeled), the side at the cut runs on from its exact state
+  for at most 8 regions and must reach its return on every way (`align_steps`); and one loop of one side is paired
+  shifted, its arrivals at the cut running on one more region - every arrival (2 rounds against 1: a `strcmp` of 2
+  bytes a round against one of 1) or only the first (a peeled first round) (`align_shift`). Both only run more of the
+  same exact ways; the invariants are found and checked as ever. `REP MOVS/STOS`
   with a count known at the step runs round by round; `REPE CMPS/SCAS` with a count set just before is no loop.
 - **Decision.** For every combination of targets both can reach together (Z3 decides the path condition) both must reach the same
   cut pair or return. At a return these must be equal, by structure else by Z3 (bit-vectors, memory as a byte array, calls and
