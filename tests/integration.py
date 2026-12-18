@@ -139,7 +139,10 @@ def main():
         b.call("signature", at=f1, prototype="int __stdcall X(GUID *iid, float dt)")
         # register arguments (IDA's __usercall): a char narrows its register, the rest go on the stack in order;
         # a pointer to an unknown type gets a placeholder; a scoped type name and a C comment are taken too
-        purge5 = b.call("resolve", at=f5).get("stack_purge")
+        # the purge the RETs show (Ghidra's own may be unknown before a signature: then the RETs' is set)
+        rets5 = {h["text"].strip() for h in b.call("insn", regex=r"^RET", at=f5) if "text" in h}
+        purge5 = (0 if rets5 == {"RET"} else int(next(iter(rets5)).split()[1], 16)) if len(rets5) == 1 \
+            else b.call("resolve", at=f5).get("stack_purge")
         r = b.call("signature", at=f5, prototype="int __usercall Ns::X@<eax>(int a@<ecx>, // count\n char b@<edx>, "
                                                  "IT_Unknown *p, IT_Ns::Str *s /* in */, int c)")  # replayed below
         check(r.get("placeholders") == ["IT_Unknown", "IT_Ns_Str"], f"usercall: placeholders {r.get('placeholders')}")
@@ -151,7 +154,7 @@ def main():
         check(any("placeholder replaced" in x for x in d_.get("result", d_)) and t_.get("type") == "/IT_Unknown"
               and t_.get("size") == 8,
               f"declare: a placeholder of rt sig replaced by the declared type ({d_}, {t_.get('type')})")
-        check(b.call("resolve", at=f5).get("stack_purge") == purge5, "usercall: the analysed stack purge kept")
+        check(b.call("resolve", at=f5).get("stack_purge") == purge5, "usercall: the RETs' stack purge kept")
         # a declaration that only refers to a structure the program has (a pointer, a forward one) leaves it as it is
         b.call("declare", c="struct IT_Unknown; struct IT_Holder { struct IT_Unknown *p; int n; };")
         t_ = b.call("type", name="IT_Unknown")
@@ -310,10 +313,13 @@ def main():
             nxt = next((t for t in texts[k + 2:] if "ECX" in t), "")
             if re.match(r"^(MOV|LEA) ECX,", nxt):
                 ab = b.call("abi", at=h["address"])
-                res.append((h["function"], "ECX" in ab.get("input_registers", [])))
+                res.append((h["function"], "ECX" in [x.split(":")[0] for x in ab.get("input_registers", [])]))
             if len(res) >= 3:
                 break
-        check(res and not any(x[1] for x in res), f"abi: PUSH ECX making room for a local is no ECX argument {res}")
+        if res:  # tests/abi_bridge_test.py has the idiom on code of its own
+            check(not any(x[1] for x in res), f"abi: PUSH ECX making room for a local is no ECX argument {res}")
+        else:
+            print("skip abi: no AND ESP,-8; PUSH ECX frame in the program")
         # a set signature the code contradicts (one more stack argument than the RETs remove, as a this counted
         # twice): reported, the merged prototype has the code's arguments, the shifted names dropped
         def thiscall_with(n_stack):  # one with a RET of its own (a tail jump shows no purge to contradict)
