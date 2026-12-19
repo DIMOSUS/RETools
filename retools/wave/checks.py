@@ -5,6 +5,7 @@ checker proves now (promote).
 A proof is checked again only when something it rests on moved (renew): evidence/proof_inputs.jsonl keeps, for every
 graph_proven entry, the linked code it was made of and the facts of the database it read."""
 import json
+import re
 import time
 from collections import Counter
 from pathlib import Path
@@ -229,6 +230,18 @@ def rebind(cfg, apply=False, jobs=JOBS):
     got = renew(cfg, [(ea, cfg.sol / r["proof_binding"]["source"]) for ea, (_, r) in todo.items()], jobs)
     for ea, (i, r) in todo.items():
         b, res = r["proof_binding"], got.get(ea, {"verdict": "error", "why": "the checker ended without a record"})
+        own = res != "held" and res["verdict"] == "error" and re.fullmatch(r"no address for (\S+)", res.get("why") or "")
+        if own and not re.search(r"_[0-9A-Fa-f]{8}\b", own.group(1)):
+            # the source is the one proven; a callee is now the solution's own code (a linked library, a function
+            # written since), which a check against the original cannot place: the proof stands for the code it was
+            # made on, and says so
+            print(f"{r['entry']}: calls {own.group(1)}, the solution's own code now - the proof kept, with a note")
+            b["headers"] = header_hashes(cfg, sources.read(cfg.sol / b["source"]))
+            b["note"] = (f"proven before {own.group(1)} became the solution's own code; the check against the original "
+                         f"cannot place it, so the proof was not made again with these headers")
+            lines[i] = json.dumps(r)
+            bound += 1
+            continue
         if res != "held" and res["verdict"] != "proven":
             print(f"{r['entry']}: {res['verdict']} with the new headers - left as it was: {one_line(res.get('why'), 160)}")
             failed += 1

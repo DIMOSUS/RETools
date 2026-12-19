@@ -124,6 +124,9 @@ def parser():
     p.add_argument("--sites", action="append", default=[], help="a TSV of address, interface")
     p.add_argument("--apply", action="store_true")
     p.add_argument("-v", "--verbose", action="store_true")
+    p = add("unbind", "the mechanical rewrites off the original's image: strings", wave=False)
+    p.add_argument("what", choices=("strings",))
+    p.add_argument("--apply", action="store_true", help="write the sources (default: only say what)")
     p = add("cost", "what the wave's agents cost, from their transcripts")
     p.add_argument("transcripts", help="the folder of the agents' .jsonl transcripts")
     return ap
@@ -196,6 +199,9 @@ def run(cfg, a):
     if c == "com":
         from retools.wave import directx
         return directx.interfaces(cfg) if a.what == "interfaces" else directx.outs(cfg, a.apply)
+    if c == "unbind":
+        from retools.wave import unbind
+        return unbind.run(cfg, a)
     if c == "callsigs":
         from retools.wave import calltypes
         return calltypes.callsigs(cfg, a.wave, a.apply, a.icalls, a.sites, a.verbose)
