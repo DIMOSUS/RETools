@@ -18,6 +18,8 @@ INTERFACES = {
                  "IDirectSound3DListener", "IDirectSound3DBuffer", "IDirectSoundNotify"],
     "DINPUT.H": ["IDirectInput8A", "IDirectInputDevice8A", "IDirectInputEffect"],
     "DDRAW.H": ["IDirectDraw", "IDirectDrawSurface", "IDirectDrawClipper", "IDirectDrawPalette"],
+    "DPLAY8.H": ["IDirectPlay8Client"],
+    "DPADDR.H": ["IDirectPlay8Address"],
 }
 SAME_TABLE = {"IDirectSound3DBuffer8": "IDirectSound3DBuffer", "IDirectSound3DListener8": "IDirectSound3DListener"}
 RET = {"HRESULT": "long", "ULONG": "unsigned int", "UINT": "unsigned int", "DWORD": "unsigned int", "void": "void",
