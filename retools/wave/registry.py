@@ -149,6 +149,10 @@ class Registry:
         wave.registry_ref: after it the sources go on changing, the records describe them at the ref): a file git
         holds as it was at the ref is checked as it is; one changed since is the solution's later work, and the record
         stands for its state at the ref"""
+        if self.ref and not (self.root / rel).is_file():
+            self._changed_since_ref(Path(rel).as_posix(), None)  # loads the ref's tree
+            if Path(rel).as_posix() in self._at_ref:
+                return None  # moved or removed after the ref: the record stands for the file the ref has
         f = self.file(rel, where)
         if self.ref and self._changed_since_ref(Path(rel).as_posix(), f):
             return None
@@ -163,6 +167,8 @@ class Registry:
                 raise ValueError(f"registry_ref {self.ref}: {got.stderr.strip()}")
             self._at_ref = {ln.split("\t", 1)[1]: ln.split()[2] for ln in got.stdout.splitlines() if "\t" in ln}
             self._now = {}
+        if f is None:
+            return True
         if rel not in self._now:
             got = subprocess.run(["git", "-C", str(self.root), "hash-object", "--", str(f)], capture_output=True,
                                  text=True)
