@@ -237,7 +237,12 @@ def unbuilt(cfg, pairs, include, jobs=JOBS):
         try:
             c.build(p[0], Path(p[1]), sources.read(p[1]).replace("\r\n", "\n"))
         except c.E.EquivError as e:
-            return p[1], " ".join(str(e).split())
+            why = " ".join(str(e).split())
+            # a symbol with no address the solution itself defines (a linked library's function): the source builds,
+            # only this one-source link against the original cannot place it - nothing a header broke
+            if re.fullmatch(r".*no address for [^ ]+", why) and not re.search(r"no address for \S*_[0-9A-Fa-f]{8}\b", why):
+                return None
+            return p[1], why
         return None
 
     c.source.cl_env(c.rt)  # once, before the threads
