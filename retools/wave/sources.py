@@ -63,6 +63,55 @@ def replaced_names(naming, *folders):
     return out
 
 
+FIXED_WIDTH = (("int8_t", "signed char"), ("uint8_t", "unsigned char"), ("int16_t", "short"),
+               ("uint16_t", "unsigned short"), ("int32_t", "int"), ("uint32_t", "unsigned int"),
+               ("int64_t", "__int64"), ("uint64_t", "unsigned __int64"), ("size_t", "unsigned int"),
+               ("ptrdiff_t", "int"), ("bool", "bool"))
+
+
+def parameter_types(text):
+    """the parameter types of a C++ parameter list "(...)" or of an undecorated signature's last one, in one form
+    both spellings share: no names of the solution's namespaces, no struct/class/const, no spaces ("char*,int")"""
+    depth, end = 0, None
+    for i in range(len(text) - 1, -1, -1):
+        c = text[i]
+        if c == ")":
+            depth += 1
+            end = i if depth == 1 and end is None else end
+        elif c == "(":
+            depth -= 1
+            if depth == 0 and end is not None:
+                inner = text[i + 1:end]
+                break
+    else:
+        return None
+    inner = re.sub(r"\b(struct|class|enum|const|volatile)\b|\w+::", "", inner)
+    for fixed, plain in FIXED_WIDTH:
+        inner = re.sub(r"\b" + fixed + r"\b", plain, inner)
+    inner = re.sub(r"\s+", "", inner)
+    return "" if inner == "void" else inner
+
+
+OVERLOAD = re.compile(r"\s*\(\s*rt_member_entry<\s*(\w+)\s*,\s*&\s*:*([\w:<>, ]+?)\s*>::call\s*\)")
+
+
+def overloads(naming, *folders):
+    """{(qualified C++ name, parameter_types): entry} of the REPLACE lines that name one overload of a member
+    function: (rt_member_entry<Entry, &ns::Class::name>::call) with `using Entry = <member function type>;`"""
+    out = {}
+    for p in sources_under(*folders):
+        text = read(p)
+        for m in naming.replace_re().finditer(text):
+            o = OVERLOAD.match(text, m.end())
+            if o is None:
+                continue
+            u = re.search(r"\busing\s+" + o.group(1) + r"\s*=\s*([^;]+);", text)
+            params = parameter_types(u.group(1)) if u else None
+            if params is not None:
+                out.setdefault((canonical(o.group(2)), params), int(m.group(1), 16))
+    return out
+
+
 def entries_by_name(naming, *folders):
     """{qualified C++ name: entry} of the REPLACE lines under the folders; a name two entries share is left out"""
     seen = {}

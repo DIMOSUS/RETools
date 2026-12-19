@@ -49,6 +49,19 @@ def qualified(sym):
     return m.group(1) if m else None
 
 
+def undecorated(sym, flags):
+    """the system's undecoration of a symbol (dbghelp), None where there is none"""
+    try:
+        import ctypes
+        undecorate = ctypes.WinDLL("dbghelp").UnDecorateSymbolName
+    except (ImportError, AttributeError, OSError):
+        return None
+    out = ctypes.create_string_buffer(4096)
+    undecorate.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32]
+    n = undecorate(sym.encode(), out, len(out), flags)
+    return out.value.decode("latin1") if n and not out.value.startswith(b"?") else None
+
+
 def template_name(sym):
     """the canonical qualified name of a decorated member of a class template (sources.canonical), None for any other
     symbol and where the system has no undecorator"""
@@ -71,9 +84,10 @@ class SolutionAliases(dict):
     reconstructed function calls another by its C++ name. used: the entries resolved so - the source ships only with
     their replacements"""
 
-    def __init__(self, base, entries):
+    def __init__(self, base, entries, overloads=None):
         super().__init__(base)
         self.entries, self.used, self.templates = entries, set(), None
+        self.overloads = overloads or {}
 
     def get(self, key, default=None):
         got = super().get(key)
@@ -81,6 +95,9 @@ class SolutionAliases(dict):
             return got
         q = qualified(key)
         ea = self.entries.get(q) if q else None
+        if ea is None and q and self.overloads and key.startswith("?"):  # one overload of a member: by its parameters
+            full = undecorated(key, 0)
+            ea = self.overloads.get((sources.canonical(q), sources.parameter_types(full or "")))
         if ea is None and (q := template_name(key)):
             if self.templates is None:
                 self.templates = {sources.canonical(k): v for k, v in self.entries.items() if "<" in k}
@@ -177,7 +194,10 @@ class Checker:
             # the program's own code for it (rt wave pending), as the check does
             self.names[tree] = {**sources.entries_by_name(nm, *self.cfg.wave_sources()),
                                 **sources.entries_by_name(nm, self.cfg.src, tree)}
-        aliases = SolutionAliases(self.aliases, self.names[tree])
+        if (tree, "overloads") not in self.names:
+            self.names[(tree, "overloads")] = {**sources.overloads(nm, *self.cfg.wave_sources()),
+                                               **sources.overloads(nm, self.cfg.src, tree)}
+        aliases = SolutionAliases(self.aliases, self.names[tree], self.names[(tree, "overloads")])
         return self.source.build(text, addr, inc, aliases, self.rt, eh=addr in self.framed), aliases
 
     def moved(self, proofs, jobs=JOBS):

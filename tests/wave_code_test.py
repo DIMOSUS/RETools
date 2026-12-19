@@ -157,6 +157,19 @@ class Templates(unittest.TestCase):
         self.assertEqual(a.used, {0x427a20})
         self.assertIsNone(a.get("?at@?$CheckedArray@UGameEntry@aim@@@aim@@QAEHH@Z"))
 
+    @unittest.skipUnless(sys.platform == "win32", "dbghelp")
+    def test_one_overload_of_a_member_is_found_by_its_parameters(self):
+        from retools.wave import sources
+        self.assertEqual(sources.parameter_types("aim::String &(__thiscall aim::String::*)(const char *)"), "char*")
+        self.assertEqual(sources.parameter_types("public: struct aim::String & __thiscall aim::String::assign(char const *)"),
+                         "char*")
+        self.assertEqual(sources.parameter_types("int (__thiscall aim::String::*)(void) const"), "")
+        a = checker.SolutionAliases({}, {}, {("aim::String::assign", "char*"): 0x4473c0,
+                                             ("aim::String::assign", "String&"): 0x447370})
+        self.assertEqual(a.get("?assign@String@aim@@QAEAAU12@PBD@Z"), 0x4473c0)
+        self.assertEqual(a.get("?assign@String@aim@@QAEAAU12@ABU12@@Z"), 0x447370)
+        self.assertIsNone(a.get("?assign@String@aim@@QAEAAU12@H@Z"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -363,10 +363,14 @@ def callsigs(cfg, wave=None, apply=False, icalls=None, sites=(), verbose=False):
             why[f"no slot +0x{off or 0:x} in {iface}"] += 1
             continue
         paths = it.get("stack_paths") or {}
+        verify = False
         if iface in own:
-            if not paths.get("complete") or set(paths.get("word_counts") or [None]) != {s["words"]}:
+            counts = set(paths.get("word_counts") or [])
+            if paths.get("complete") and counts != {s["words"]} or counts - {s["words"]}:
                 why["own method: the words pushed are not exactly its arguments on every path"] += 1
                 continue
+            # (arguments stored below ESP, not pushed, leave the count unknown: set, if the decompiler agrees)
+            verify = not paths.get("complete") or counts != {s["words"]}
             if s["convention"] == "__thiscall":
                 if img is None:
                     img, sizes = Image(cfg.binary), {int(e[0], 16): int(e[1]) for e in b.call("funclist")}
@@ -379,7 +383,7 @@ def callsigs(cfg, wave=None, apply=False, icalls=None, sites=(), verbose=False):
         elif it.get("argument_words") is not None and it["argument_words"] < s["words"] and paths.get("complete"):
             why[f"fewer words pushed than {iface}::{s['name']} takes"] += 1
             continue
-        todo.append((at, fn, iface, s, how))
+        todo.append((at, fn, iface, s, how, verify))
         by[f"{iface}::{s['name']}"] += 1
     print(f"{len(todo)} call site(s) to set")
     for k, v in by.most_common():
@@ -387,18 +391,21 @@ def callsigs(cfg, wave=None, apply=False, icalls=None, sites=(), verbose=False):
     for k, v in why.most_common():
         print(f"  refused {v:4}: {k}")
     if verbose:
-        for at, fn, iface, s, how in todo:
-            print(f"0x{at:08x} {fn}: {iface}::{s['name']} ({how})")
+        for at, fn, iface, s, how, verify in todo:
+            print(f"0x{at:08x} {fn}: {iface}::{s['name']} ({how})" + (" - if the decompiler agrees" if verify else ""))
     if not apply:
         return
-    bad = 0
-    for at, _, _, s, _ in todo:
+    bad, declined = 0, 0
+    for at, _, _, s, _, verify in todo:
         try:
-            b.call("callsig", at=f"0x{at:08x}", prototype=s["prototype"], clear=None, replace=None, verify=None,
-                   timeout=None)
+            b.call("callsig", at=f"0x{at:08x}", prototype=s["prototype"], clear=None, replace=None,
+                   verify=True if verify else None, timeout=60 if verify else None)
         except cfg.rt.RtError as e:
+            if verify:  # the decompiler read the call worse with it: left as it was
+                declined += 1
+                continue
             bad += 1
             print(f"failed 0x{at:08x}: {str(e)[:160]}")
-    print(f"{len(todo) - bad} set, {bad} failed")
+    print(f"{len(todo) - bad - declined} set, {declined} declined by the decompiler, {bad} failed")
     if bad:
         raise WaveError(f"{bad} call-site prototype(s) were refused")
