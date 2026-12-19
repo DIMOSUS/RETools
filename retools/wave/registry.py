@@ -78,8 +78,8 @@ def address(value):
 class Registry:
     """root: the solution; original: the original program's SHA-256"""
 
-    def __init__(self, root, original):
-        self.root, self.original = Path(root).resolve(), original
+    def __init__(self, root, original, ref=None):
+        self.root, self.original, self.ref = Path(root).resolve(), original, ref
         with open(self.root / "gen" / "functions.tsv", encoding="utf-8-sig", newline="") as f:
             got = list(csv.DictReader(f, delimiter="\t"))
         if not got or not {"entry", "name"} <= set(got[0]):
@@ -144,6 +144,31 @@ class Registry:
             raise ValueError(f"{where}: no file {rel}")
         return self.root / p
 
+    def digests(self, rel, where):
+        """the SHA-256s a file the records bind may have. With a git ref the registry is closed at (rt.json
+        wave.registry_ref: after it the sources go on changing, the records describe them at the ref): a file git
+        holds as it was at the ref is checked as it is; one changed since is the solution's later work, and the record
+        stands for its state at the ref"""
+        f = self.file(rel, where)
+        if self.ref and self._changed_since_ref(Path(rel).as_posix(), f):
+            return None
+        return {sha256(f)}
+
+    def _changed_since_ref(self, rel, f):
+        import subprocess
+        if not hasattr(self, "_at_ref"):
+            got = subprocess.run(["git", "-C", str(self.root), "ls-tree", "-r", self.ref], capture_output=True,
+                                 text=True)
+            if got.returncode:
+                raise ValueError(f"registry_ref {self.ref}: {got.stderr.strip()}")
+            self._at_ref = {ln.split("\t", 1)[1]: ln.split()[2] for ln in got.stdout.splitlines() if "\t" in ln}
+            self._now = {}
+        if rel not in self._now:
+            got = subprocess.run(["git", "-C", str(self.root), "hash-object", "--", str(f)], capture_output=True,
+                                 text=True)
+            self._now[rel] = got.stdout.strip()
+        return self._at_ref.get(rel) != self._now[rel]
+
     def links(self, value, where):
         if not isinstance(value, list) or not value:
             raise ValueError(f"{where} must be a nonempty array of evidence links")
@@ -160,7 +185,7 @@ class Registry:
         digest = binding["source_sha256"]
         if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
             raise ValueError(f"{where}: source_sha256 must be 64 lowercase hexadecimal characters")
-        if sha256(self.file(binding["source"], where)) != digest:
+        if (d := self.digests(binding["source"], where)) is not None and digest not in d:
             raise ValueError(f"{where}: source_sha256 does not match {binding['source']}")
 
     def binding(self, b, where):
@@ -172,7 +197,7 @@ class Registry:
         if not isinstance(headers, dict):
             raise ValueError(f"{where}: headers must map a header path to its SHA-256")
         for rel, digest in headers.items():  # what the source included when it was proven
-            if sha256(self.file(rel, where)) != digest:
+            if (d := self.digests(rel, where)) is not None and digest not in d:
                 raise ValueError(f"{where}: header {rel} changed since the proof: rt wave rebind")
 
     def review(self, r):
@@ -245,7 +270,7 @@ class Registry:
 
 def load(cfg):
     try:
-        return Registry(cfg.sol, cfg.original_sha256)
+        return Registry(cfg.sol, cfg.original_sha256, cfg.settings.get("registry_ref"))
     except (OSError, ValueError) as e:
         raise WaveError(f"registry: {e}") from None
 

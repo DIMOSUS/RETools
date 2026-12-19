@@ -19,6 +19,9 @@ rt.json, the original program) and the project's own settings - rt.json "wave":
                   fails); "report": "exit" lets the exit code alone decide; without "report" a line that begins
                   with "{" makes the output a report, else the exit code decides
 
+    registry_ref  a git ref (a tag) the evidence registry is closed at: validate checks the records' sources and headers
+                  as that ref has them, while the solution's files go on changing (default: the files as they are)
+
 A command is a list of words, or {"args": [...], "timeout": seconds}; {python} is RETools' interpreter, {solution},
 {original} and {wave} the paths and the wave's name. Addresses are hexadecimal strings. A setting left out turns its
 feature off, and the command that would use it says so; an unknown one is refused."""
@@ -33,7 +36,7 @@ from retools.rewrite.ownership import sha as sha256  # noqa: F401 (config.sha256
 
 ROOT = Path(__file__).resolve().parents[2]  # RETools
 KEYS = {"solution", "title", "guide", "strings", "call_trace", "throw", "score_global", "com", "build",
-        "release_check", "smoke"}
+        "release_check", "smoke", "registry_ref"}
 COM_KEYS = {"sdk", "wrappers"}
 STRING_KEYS = {"encoding", "letters"}
 
