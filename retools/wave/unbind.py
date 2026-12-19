@@ -4,7 +4,7 @@ strings - each binding of a string of the original (`const char <name>_<addr>[]`
           build links to the original's label) becomes source:
           - used only as the value of one-line accessors (`{ return [ns::]<name>_<addr>[ + k]; }`): the literal there;
           - used once: the literal at that use;
-          - else: `constexpr char k<Name>[] = "...";` before the namespace block that declared it, the uses renamed.
+          - else: `inline constexpr char k<Name>[] = "...";` before the namespace block that declared it, the uses renamed.
           The text is the original's bytes at the address (plus the offset every use adds), decoded with the program's
           encoding (rt.json wave.strings): the solution compiles UTF-8 sources to that code page
           (/source-charset:utf-8 /execution-charset:...). Skipped and listed: a binding whose uses add different
@@ -96,7 +96,8 @@ def strings(cfg, apply=False):
         lit = literal(text)
         accessor = all(re.search(r"\{\s*return\s*$", texts[p][:u.start()][-80:]) and
                        re.match(r"\s*;\s*\}", texts[p][u.end():]) for p, u in uses)
-        if uses and (accessor or len(uses) == 1):
+        # a literal at each use: the one use, the accessors, a short text ("rb", "%s"), a text two headers declare
+        if uses and (accessor or len(uses) == 1 or len(text) <= 16 or len({p for p, _ in where}) > 1):
             plan[key] = ("inline", lit, uses, None)
         elif not uses:
             plan[key] = ("unused", lit, uses, None)
@@ -126,7 +127,7 @@ def strings(cfg, apply=False):
                 ns = list(re.finditer(r"^namespace[ \t]+\w+[ \t]*\n\{[ \t]*\n", texts[p][:m.start()], re.M))
                 at = ns[-1].start() if ns and texts[p][ns[-1].end():m.start()].count("}") <= \
                     texts[p][ns[-1].end():m.start()].count("{") else m.start()
-                edits[p].append((at, at, f"{indent if at == m.start() else ''}constexpr char {kn}[] = {lit};\n"
+                edits[p].append((at, at, f"{indent if at == m.start() else ''}inline constexpr char {kn}[] = {lit};\n"
                                          + ("\n" if at != m.start() else "")))
             else:
                 edits[p].append((m.start(), m.end(), new))
