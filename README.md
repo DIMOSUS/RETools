@@ -78,7 +78,7 @@ import: `rt new demo2 C:\Demo\game.exe`, then `rt -p demo2 apply projects\demo\g
 | Edit | `rename comment sig settype declare field typeimport mkfunc vtbltype merge code dataref callref keepregs fixup apply export` |
 | Calling conventions, indirect calls | `abi icalls callsig` |
 | Undo, notes, safety | `undo note notes rebuild-check health doctor` |
-| Another build of the program | `pair match`, `pair diff`, `pair port` |
+| Another build of the program | `pair match`, `pair diff`, `pair port`, `pair gaps`, `pair shifts` |
 | Rewrite a program | `header asm vsproj compile-check match libmatch wave` |
 | Verify a rewrite | `equiv capture/run/static/...`, `static_check.py`, `equiv_symex.py`, `decomp_diff.py`, `progress mark coverage` |
 | .NET games | `net xnb fx` |

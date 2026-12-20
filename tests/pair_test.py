@@ -169,6 +169,39 @@ class Porting(unittest.TestCase):
         self.assertEqual([r[2] for r in strict.names], ["Hud::Draw"])
 
 
+class Gaps(unittest.TestCase):
+    def test_candidates_by_object_order(self):
+        from retools.pair import gaps
+        # source: f1 [x y] f2 ... g1 [z] g2; the other build moved the object files: g1 [z'] g2 comes first
+        src = [(0x1000, "M::F1", 9), (0x1010, "M::X", 9), (0x1020, "M::Y", 9), (0x1030, "M::F2", 9),
+               (0x2000, "N::G1", 9), (0x2010, "N::Z", 9), (0x2020, "N::G2", 9), (0x2030, "Crt::Free", 9)]
+        to = [(0x5000, "FUN_5000", 9), (0x5010, "FUN_5010", 9), (0x5020, "FUN_5020", 9),
+              (0x6000, "FUN_6000", 9), (0x6010, "FUN_6010", 9), (0x6020, "FUN_6020", 9),
+              (0x7000, "FUN_7000", 9)]
+        pairs = [(0x2000, 0x5000), (0x2020, 0x5020), (0x1000, 0x6000), (0x1030, 0x6020)]
+        rows = {r["to"]: r for r in gaps.gaps(pairs, src, to, ("Crt",))}
+        self.assertEqual(rows["0x00005010"]["candidates"], "0x00002010:9:N::Z")
+        self.assertEqual(rows["0x00005010"]["single"], "yes")
+        self.assertEqual(rows["0x00006010"]["candidates"], "0x00001010:9:M::X 0x00001020:9:M::Y")
+        self.assertEqual((rows["0x00006010"]["n"], rows["0x00006010"]["single"]), (2, ""))
+        self.assertEqual(rows["0x00007000"]["n"], 0)  # past the last pair: no gap
+        self.assertEqual(set(rows), {"0x00005010", "0x00006010", "0x00007000"})
+
+
+class Shifts(unittest.TestCase):
+    def test_an_inserted_member_by_votes(self):
+        from retools.pair import shifts
+        types = shifts.first_types({1: "void __thiscall Ship::Fly(Ship * this, int x)", 2: "int __cdecl F(int * p)",
+                                    3: "void __thiscall Ship::Stop(Ship *this)", 4: "void G(undefined4 * p)"})
+        self.assertEqual(types, {1: "Ship", 3: "Ship"})
+        # both Ship functions: +0x10 unchanged, +0x40 is +0x44 in the other build
+        disp = {1: {0x10, 0x40}, 3: {0x10, 0x40, 0x48}}, {11: {0x10, 0x44}, 13: {0x10, 0x44, 0x4c}}
+        v, n = shifts.votes([(1, 11), (3, 13)], types, *disp)
+        lines, rows = shifts.report(v, n)
+        self.assertEqual(lines, ["Ship (2 pairs): 0x40+0x4x2"])
+        self.assertEqual(rows, [("Ship", "0x40", "+0x4", 2, 2)])
+
+
 class Decompilations(unittest.TestCase):
     MARK = decomp.library_mark(("Crt",))
 

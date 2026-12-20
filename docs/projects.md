@@ -104,6 +104,14 @@ the library's namespaces out of all three.
 with the new program's identity line. A function named in `new` already, a name two pairs give, library and unnamed
 functions are left out; `--strict` keeps only `medium`. Review them, then `rt -p new apply projects\new\pair\old\port\*`.
 
+Two more look further:
+- `rt -p new pair gaps old` - for each function of `new` left unpaired, the unpaired functions of `old` between the
+  partners of its paired neighbours (`gaps.tsv`; `single` - one candidate, alone in its gap): the linker keeps the order
+  inside an object file. A candidate is a place to look - read both, then add the pair to `pairs.tsv`.
+- `rt -p new pair shifts old` - where struct layouts moved: for the pairs whose `old` prototype takes `T *` first, the
+  `[reg+disp]` offsets only one side uses vote for a shift of `T`'s field (`shifts.txt`: `Ship (9 pairs): 0x58+0x8x6`
+  - the field at +0x58 is at +0x60, six pairs agree). Hints to check in the code, not a layout.
+
 **`rt rebuild-check`** proves the journals are the source of truth: it imports the project's binary afresh (kept in
 `<project>\golden` while the binary's SHA-256 matches, so a check takes minutes; `--fresh` imports again), replays every
 journal, dumps both databases through their bridges and compares functions (bounds, signature, storage, purge), symbols,

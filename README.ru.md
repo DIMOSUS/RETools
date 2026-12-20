@@ -80,7 +80,7 @@ rt note 0x4012a0 hypothesis "по строке 'savegame v%d'"
 | Правка | `rename comment sig settype declare field typeimport mkfunc vtbltype merge code dataref callref keepregs fixup apply export` |
 | Соглашения о вызове, косвенные вызовы | `abi icalls callsig` |
 | Откат, заметки, безопасность | `undo note notes rebuild-check health doctor` |
-| Другая сборка программы | `pair match`, `pair diff`, `pair port` |
+| Другая сборка программы | `pair match`, `pair diff`, `pair port`, `pair gaps`, `pair shifts` |
 | Переписать программу | `header asm vsproj compile-check match libmatch wave` |
 | Проверить переписанное | `equiv capture/run/static/...`, `static_check.py`, `equiv_symex.py`, `decomp_diff.py`, `progress mark coverage` |
 | .NET-игры | `net xnb fx` |

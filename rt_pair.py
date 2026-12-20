@@ -9,6 +9,10 @@ studied as a project of its own); the project of -p is the one they go to.
                                                            (rt -p <p> script ghidra_scripts/RtExportDecomp.java <dir>)
     rt -p new pair port old [--strict]                     old's journals carried over by the pairs: port/*.csv,
                                                            port/types.h, for rt -p new apply after a review
+    rt -p new pair gaps old                                candidates for the unpaired functions by the object
+                                                           files' order: gaps.tsv (retools/pair/gaps.py)
+    rt -p new pair shifts old [--min-votes N]              where struct layouts moved, by the pairs' field
+                                                           offsets: shifts.txt, shifts.tsv (retools/pair/shifts.py)
 
 match writes pairs.tsv (from, to, name, how, score, n_from, n_to), globals.tsv (from, to, votes, total),
 inconsistent.tsv and stats.txt; diff writes classes.tsv and diff/<from>.diff. How the pairing goes and what a pair
@@ -103,6 +107,74 @@ def indirect_calls(img, funcs):
     return out
 
 
+def displacements(img, funcs):
+    """{function: the set of displacements of its [reg+disp] operands} - reg not ESP/EBP, 4 <= disp < 0x4000: the
+    struct offsets it touches"""
+    from capstone import CS_ARCH_X86, CS_MODE_32, Cs
+    from capstone.x86 import X86_OP_MEM, X86_REG_EBP, X86_REG_ESP
+    md = Cs(CS_ARCH_X86, CS_MODE_32)
+    md.detail = True
+    out = {}
+    for i, (a, _, size) in enumerate(funcs):
+        end = a + max(size, 1)
+        if i + 1 < len(funcs):
+            end = min(end, funcs[i + 1][0]) if size else funcs[i + 1][0]
+        s = set()
+        for ins in md.disasm(img.read(a, end - a), a):
+            for op in ins.operands:
+                if op.type == X86_OP_MEM and op.mem.base not in (0, X86_REG_ESP, X86_REG_EBP) \
+                        and 4 <= op.mem.disp < 0x4000:
+                    s.add(op.mem.disp)
+        out[a] = s
+    return out
+
+
+def pairs_file(rt, a, out):
+    p = Path(a.pairs) if a.pairs else out / "pairs.tsv"
+    if not p.exists():
+        raise rt.RtError(f"no {p}: rt pair match {a.source} first, or --pairs")
+    return p
+
+
+def gaps_cli(rt, cfg, a, out, library):
+    """rt pair gaps: candidates for the unpaired functions by the object files' order -> <out>/gaps.tsv"""
+    from retools.pair import gaps, port
+    pairs = port.read_pairs(pairs_file(rt, a, out))
+    src = rt.load_project(a.source)
+    rows = gaps.gaps(pairs, function_list(rt, src, a.source_funcs), function_list(rt, cfg, a.funcs), library)
+    gaps.write(rows, out / "gaps.tsv")
+    with_c = sum(1 for r in rows if r["n"])
+    print(f"unpaired functions {len(rows)}: with candidates {with_c}, one candidate alone in its gap "
+          f"{sum(1 for r in rows if r['single'])}; {out / 'gaps.tsv'}")
+    return 0
+
+
+def shifts_cli(rt, cfg, a, out, library):
+    """rt pair shifts: where the struct layouts moved -> <out>/shifts.txt, shifts.tsv"""
+    from retools.core import resources
+    from retools.pair import port, shifts
+    pairs = [p for p in port.read_pairs(pairs_file(rt, a, out)) if p[2].split("::")[0] not in library]
+    src = rt.load_project(a.source)
+    sigs = resources.of_config(src, rt.project_dir(a.source)).path("signatures")
+    protos = {k: v[1] for k, v in port.read_journal(sigs, 0, (1, 2), lambda r: "(" in r[2]).items()}
+    try:
+        ia, ib = match.Image(a.source_exe or src["binary"]), match.Image(a.exe or cfg["binary"])
+        df = displacements(ia, function_list(rt, src, a.source_funcs))
+        dt = displacements(ib, function_list(rt, cfg, a.funcs))
+    except ImportError as e:
+        raise rt.RtError("rt pair shifts needs capstone in .venv") from e
+    v, n = shifts.votes(pairs, shifts.first_types(protos), df, dt)
+    lines, rows = shifts.report(v, n, a.min_votes)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "shifts.txt").write_text("".join(ln + "\n" for ln in lines), encoding="utf-8")
+    with open(out / "shifts.tsv", "w", encoding="utf-8", newline="") as f:
+        f.write("type\tfrom_offset\tshift\tvotes\tpairs\n")
+        f.writelines("\t".join(map(str, r)) + "\n" for r in rows)
+    print("\n".join(lines[:15]) + ("\n..." if len(lines) > 15 else ""))
+    print(f"{len(lines)} types with a shift {a.min_votes}+ pairs agree on; {out / 'shifts.txt'}")
+    return 0
+
+
 def port_cli(rt, cfg, a, out, library):
     """rt pair port: the source's journals carried over by the pairs into <out>/port/"""
     from retools.core import resources
@@ -176,9 +248,9 @@ def pair_cli(cfg, a, rt):
         log(f"{time.time() - t0:.0f} s; written to {out}")
         (out / "stats.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
         return 0
-    if a.action == "port":
+    if a.action in ("port", "gaps", "shifts"):
         try:
-            return port_cli(rt, cfg, a, out, library)
+            return {"port": port_cli, "gaps": gaps_cli, "shifts": shifts_cli}[a.action](rt, cfg, a, out, library)
         except match.PairError as e:
             raise rt.RtError(str(e)) from e
     if not (a.source_export and a.export):
