@@ -79,6 +79,23 @@ transaction. It does not write to the journal unless `--journal` is given, so a 
 function) or whose image base differs: `--rebase` moves the addresses by the difference, `--force` applies as they are.
 Journals without the line are applied unchecked.
 
+**Another build of the program** (another version, compiler or port) is a project of its own; `rt pair` says which of its
+functions and globals are which of the first one's:
+
+```
+rt -p new pair match old             # pairs.tsv, globals.tsv, inconsistent.tsv, stats.txt in projects\new\pair\old\
+rt -p new pair diff old --source-export D:\exp\old --export D:\exp\new   # classes.tsv + diff\<address>.diff
+```
+
+`match` takes both function lists from the bridges (or from files: `--source-funcs`, `--funcs`, as `rt functions -l N`
+prints them or RtExportDecomp's `functions.tsv`) and pairs them by what a compiler does not change: strings, imports, float
+constants, distinctive immediates, then the call graph, the globals the pairs agree on and the object files' order
+(`retools\pair\match.py` has the passes). A pair is a likeness, not a proof: `inconsistent.tsv` lists those whose paired
+callees disagree. `diff` compares each pair's decompilations (`rt script ghidra_scripts\RtExportDecomp.java <dir>` per
+project, bridge stopped) with Ghidra's own names numbered and the other build's addresses named after the pairs, and
+classes it `same`, `layout` (only struct offsets differ), `library`, `consts` or `structure`. `--library Crt,Stl` keeps
+the library's namespaces out of both. Carrying names, signatures and types over to the new build is not part of it yet.
+
 **`rt rebuild-check`** proves the journals are the source of truth: it imports the project's binary afresh (kept in
 `<project>\golden` while the binary's SHA-256 matches, so a check takes minutes; `--fresh` imports again), replays every
 journal, dumps both databases through their bridges and compares functions (bounds, signature, storage, purge), symbols,

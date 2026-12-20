@@ -1,0 +1,163 @@
+"""retools.pair on two builds made here: the import table of retools.formats.pe, a function's features, the pairing
+(an anchor by its string and import, its caller as a neighbour, the caller's other callee by call sequence, a global
+by the pair's data reference) between builds whose code and data moved; and the decompilation classes of rt pair
+diff (decomp.py: same, layout, library, consts, structure). The features need capstone; the rest does not.
+
+    .venv\\Scripts\\python.exe tests\\pair_test.py
+"""
+import importlib.util
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent)]
+import pe_fixture  # noqa: E402
+from retools.formats import pe  # noqa: E402
+import rt_pair  # noqa: E402
+from retools.pair import decomp, match  # noqa: E402
+
+BASE = pe_fixture.IMAGE_BASE
+RDATA, DATA, IDATA = (BASE + pe_fixture.section_rva(k) for k in (1, 2, 3))
+HAS_CAPSTONE = importlib.util.find_spec("capstone") is not None
+
+
+def build(pad, swap):
+    """an image of three functions - shout (a string, an import, a global), leaf (an immediate), caller (calls both)
+    - and its function list. pad: bytes before each function, the string and the global; swap: caller first"""
+    rdata = b"\0" * pad + b"hello from the game\0"
+    data = b"\0" * (pad * 4) + b"\x07\0\0\0"
+    idata, slots, iat = pe_fixture.imports(IDATA - BASE, {"KERNEL32.dll": ["ExitProcess"]})
+    s_at, g_at, slot = RDATA + pad, DATA + pad * 4, BASE + slots[("KERNEL32.dll", "ExitProcess")]
+    text, funcs, at = bytearray(), {}, BASE + pe_fixture.section_rva(0)
+    order = ["caller", "shout", "leaf"] if swap else ["shout", "leaf", "caller"]
+    starts = {}
+    pos = at
+    for name in order:  # sizes are fixed, so where each starts is known before the code is written
+        pos += pad
+        starts[name] = pos
+        pos += {"shout": 17, "leaf": 6, "caller": 11}[name]
+    for name in order:
+        text += b"\x90" * pad
+        here = at + len(text)
+        if name == "shout":
+            code = b"\x68" + struct.pack("<I", s_at) + b"\xa1" + struct.pack("<I", g_at) + b"\xff\x15" + \
+                struct.pack("<I", slot) + b"\xc3"
+        elif name == "leaf":
+            code = b"\xb8\x78\x56\x34\x12\xc3"
+        else:
+            code = b"\xe8" + struct.pack("<i", starts["shout"] - (here + 5)) + \
+                b"\xe8" + struct.pack("<i", starts["leaf"] - (here + 10)) + b"\xc3"
+        funcs[name] = (here, len(code))
+        text += code
+    img = pe_fixture.pe32({".text": (bytes(text), 0x60000020), ".rdata": (rdata, 0x40000040),
+                           ".data": (data, 0xC0000040), ".idata": (idata, 0xC0000040)}, entry=".text",
+                          directories={1: (IDATA - BASE, len(idata)), 12: iat})
+    return img, sorted((a, n, size) for n, (a, size) in funcs.items()), {"string": s_at, "global": g_at, "slot": slot}
+
+
+class ImportTable(unittest.TestCase):
+    def test_names_and_ordinals_by_slot(self):
+        idata, slots, iat = pe_fixture.imports(IDATA - BASE, {"KERNEL32.dll": ["ExitProcess", 7], "USER32.dll": ["Beep"]})
+        img = pe_fixture.pe32({".text": (b"\xc3", 0x60000020), ".rdata": (b"x", 0x40000040),
+                               ".data": (b"x", 0xC0000040), ".idata": (idata, 0xC0000040)},
+                              directories={1: (IDATA - BASE, len(idata)), 12: iat})
+        got = pe.imports(pe.parse(img), img)
+        self.assertEqual(got, [(BASE + slots[("KERNEL32.dll", "ExitProcess")], "KERNEL32.dll", "ExitProcess"),
+                               (BASE + slots[("KERNEL32.dll", 7)], "KERNEL32.dll", "#7"),
+                               (BASE + slots[("USER32.dll", "Beep")], "USER32.dll", "Beep")])
+
+
+class FunctionLists(unittest.TestCase):
+    def test_rt_functions_output_and_export_tsv(self):
+        self.assertEqual(match.parse_functions("0x00401000  Util::Copy  23\nnoise\n0x00400ff0  Main  5\n"),
+                         [(0x400FF0, "Main", 5), (0x401000, "Util::Copy", 23)])
+        tsv = "address\tsize\tnamespace\tname\tfile\n00401000\t23\tUtil\tCopy\ta.c\n00401020\t4\tGlobal\tMain\tb.c\n"
+        self.assertEqual(match.parse_functions(tsv), [(0x401000, "Util::Copy", 23), (0x401020, "Main", 4)])
+
+
+@unittest.skipUnless(HAS_CAPSTONE, "no capstone in .venv")
+class Pairing(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def image(self, name, pad, swap):
+        data, funcs, where = build(pad, swap)
+        p = Path(self.tmp.name) / name
+        p.write_bytes(data)
+        return match.Image(p), funcs, where
+
+    def test_features_of_a_function(self):
+        img, funcs, where = self.image("a.exe", 0, False)
+        f = rt_pair.features(img, funcs)
+        shout, leaf, caller = funcs[0][0], funcs[1][0], funcs[2][0]
+        self.assertEqual(f[shout]["strs"], {"hello from the game"})
+        self.assertEqual(f[shout]["imps"], {"kernel32.dll!ExitProcess"})
+        self.assertEqual(f[shout]["data"], [where["global"]])
+        self.assertEqual(f[leaf]["imms"], {0x12345678})
+        self.assertEqual(f[caller]["calls"], [shout, leaf])
+
+    def test_two_builds_paired(self):
+        ia, fa, wa = self.image("a.exe", 0, False)
+        ib, fb, wb = self.image("b.exe", 0x10, True)
+        span = (min(ia.base, ib.base), max(ia.base + ia.size, ib.base + ib.size))
+        m = match.Matcher(rt_pair.features(ia, fa, span), rt_pair.features(ib, fb, span))
+        m.run()
+        name_a = {a: n for a, n, _ in fa}
+        name_b = {b: n for b, n, _ in fb}
+        got = {name_a[a]: (name_b[b], how) for a, (b, how, _) in m.match.items()}
+        self.assertEqual(got, {"shout": ("shout", "anchor:strs+imps+flts"), "caller": ("caller", "neighbour"),
+                               "leaf": ("leaf", "callseq")})
+        self.assertEqual(m.gmap, {wa["global"]: wb["global"]})
+        self.assertEqual(m.inconsistent(), [])
+
+
+class Decompilations(unittest.TestCase):
+    MARK = decomp.library_mark(("Crt",))
+
+    def norm(self, body, sig="void f(int param_1)", names=None):
+        return decomp.normalize(f"/* a comment */\n{sig}\n\n{{\n{body}\n}}\n", names or {})
+
+    def test_auto_names_numbered_and_addresses_named(self):
+        a = self.norm("int iVar1;\niVar1 = FUN_00401000(param_1);\nreturn;", names={0x401000: "Util::Copy"})
+        b = self.norm("int local_8;\nlocal_8 = FUN_00402000(param_1);\nreturn;", names={0x402000: "Util::Copy"})
+        self.assertEqual(a, b)
+        self.assertIn("Util::Copy(v1)", a)
+
+    def test_classes(self):
+        base = "iVar1 = *(int *)(param_1 + 0x10);\nif (iVar1 == 5) {\nFUN_00401000();\n}"
+        cases = {"same": "iVar2 = *(int *)(param_1 + 0x10);\nif (iVar2 == 5) {\nFUN_00401000();\n}",
+                 "layout": "iVar1 = *(int *)(param_1 + 0x14);\nif (iVar1 == 5) {\nFUN_00401000();\n}",
+                 "library": base + "\nCrt::Free(iVar1);",
+                 "consts": "iVar1 = *(int *)(param_1 + 0x10);\nif (iVar1 == 6) {\nFUN_00401000();\n}",
+                 "structure": "iVar1 = *(int *)(param_1 + 0x10);\nwhile (iVar1 == 5) {\nFUN_00401000();\n}"}
+        na = self.norm(base)
+        for want, other in cases.items():
+            with self.subTest(want):
+                self.assertEqual(decomp.classify(na, self.norm(other), self.MARK), want)
+
+    def test_diff_of_two_exports(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        tmp = Path(td.name)
+        for side, addr, call, body in (("a", 0x401000, 0x401100, "x = 1;"), ("b", 0x501000, 0x501100, "x = 2;")):
+            d = tmp / side
+            d.mkdir()
+            (d / "f.c").write_text(f"void f(void)\n\n{{\n{body}\nFUN_{call:08x}();\n}}\n", encoding="utf-8")
+            (d / "g.c").write_text("void g(void)\n\n{\nreturn;\n}\n", encoding="utf-8")
+            (d / "functions.tsv").write_text(f"address\tsize\tnamespace\tname\tfile\n{addr:08x}\t9\tGame\tF\tf.c\n"
+                                             f"{call:08x}\t1\tGame\tG\tg.c\n", encoding="utf-8")
+        counts = decomp.diff(tmp / "a", tmp / "b", [(0x401000, 0x501000, "Game::F"), (0x401100, 0x501100, "Game::G")],
+                             {}, tmp / "out")
+        self.assertEqual(counts, {"consts": 1, "same": 1})
+        rows = (tmp / "out" / "classes.tsv").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(rows[1].split("\t")[:4], ["0x00401000", "0x00501000", "Game::F", "consts"])
+        self.assertTrue((tmp / "out" / "diff" / "00401000.diff").exists())
+        self.assertFalse((tmp / "out" / "diff" / "00401100.diff").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

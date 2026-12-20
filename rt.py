@@ -34,7 +34,10 @@
                                        (the tool's verdict, logged to match/runs.jsonl; rt_match.py)
                        [--ltcg [--link DIR] [--defs F]... [--stubs F]...]   cl /GL + link /LTCG with the callees'
                                        bodies and globals as context (an LTCG object of the program)
-    rt vsproj <dir> [--force]          a Visual Studio solution: the program from its MASM export (byte for byte) and
+    rt pair match <source> [--source-funcs F] [--funcs F] [--library NS,..] [--out DIR]   the functions and globals
+                                       of another build (project <source>) paired with this one's (rt_pair.py)
+    rt pair diff <source> --source-export D --export D   the pairs classed by their decompilations (RtExportDecomp)
+    rt vsproj <dir> [--force]         a Visual Studio solution: the program from its MASM export (byte for byte) and
                                        C++ in place of functions, one at a time (rt_vs.py); --only proven: just
                                        src/proven and src/unproven/static again, on gen/ of the last full run
     rt equiv capture <addr...> | --targets F --launch "cmd" | --pid N [--max M] [--patience P] [--budget B] [--seconds S]
@@ -1562,6 +1565,21 @@ def main(argv=None):
     s.add_argument("--json", action="store_true", help="every verdict as a JSON line")
     s = sub.add_parser("wave", add_help=False, help="rebuilding functions as C++ by waves of agents: packets, checks, "
                        "admission (retools/wave; rt wave -h)")
+    s = sub.add_parser("pair", help="another build of the program (a project of its own): functions and globals paired, "
+                       "the pairs compared by decompilation (rt_pair.py)")
+    s.add_argument("action", choices=["match", "diff"])
+    s.add_argument("source", help="the project of the other build, the one names come from")
+    s.add_argument("--out", help="the folder of the results (default projects/<project>/pair/<source>)")
+    s.add_argument("--source-funcs", help="match: the source's function list from a file (rt functions -l N output, "
+                   "or RtExportDecomp's functions.tsv) instead of its bridge")
+    s.add_argument("--funcs", help="match: the project's function list from a file instead of its bridge")
+    s.add_argument("--source-exe", help="match: the source's image (default its rt.json binary)")
+    s.add_argument("--exe", help="match: the project's image (default rt.json binary)")
+    s.add_argument("--library", help="namespaces of library code, comma-separated (Crt,Stl): match leaves them out "
+                   "of the share of paired functions, diff leaves their pairs out")
+    s.add_argument("--source-export", help="diff: RtExportDecomp's export of the source")
+    s.add_argument("--export", help="diff: RtExportDecomp's export of the project")
+    s.add_argument("--pairs", help="diff: a pairs.tsv (default <out>/pairs.tsv; its globals.tsv next to it)")
     s = sub.add_parser("equiv", help="snapshots at function entries of the running program, for the equivalence sandbox (rt_equiv.py)")
     s.add_argument("action", choices=["capture", "list", "boundary", "run", "mutate", "fuzz", "input", "derive", "static"]); s.add_argument("args", nargs="*")
     s.add_argument("--src", help="run: a solution source (its REPLACE line) compiled here as the new code; mutate: the source to mutate (default: the latest round's verified one)")
@@ -1775,6 +1793,9 @@ def run(a):
     if c == "wave":  # its commands start the bridge when they need it
         from retools.wave import cli
         return cli.main(cfg, a.rest, sys.modules[__name__])
+    if c == "pair":  # starts the bridges only for the function lists not given as files
+        import rt_pair
+        return rt_pair.pair_cli(cfg, a, sys.modules[__name__])
     if c == "script":
         running = try_connect(cfg, check=False)
         if running:

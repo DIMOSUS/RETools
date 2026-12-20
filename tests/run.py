@@ -74,6 +74,7 @@ SUITES = [
     Suite("buildplan", "buildplan_test.py", ("core",)),
     Suite("wave", "wave_test.py", ("core",)),
     Suite("wave_code", "wave_code_test.py", ("analysis",), ("capstone",)),
+    Suite("pair", "pair_test.py", ("analysis",), ("capstone",)),
     Suite("compile", "compile_test.py", ("msvc",), ("msvc",)),
     Suite("compile_check", "compile_check_test.py", ("msvc",), ("msvc",)),
     Suite("eh", "eh_test.py", ("msvc",), ("msvc",)),

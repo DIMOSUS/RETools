@@ -107,6 +107,37 @@ def parse(data):
                     falign, size_of_image, size_of_headers, dirs, tuple(secs))
 
 
+def imports(layout, data):
+    """[(IAT slot VA, dll, name)] of the import directory as the file holds it (before binding): name is the imported
+    name, or "#N" for an import by ordinal N. The ILT is read when there is one, else the IAT itself"""
+    def cstr(rva):
+        s = layout.section_at_rva(rva)
+        if s is None:
+            return ""
+        b = s.loaded(data)[rva - s.rva:]
+        return b[:b.find(b"\0") if b"\0" in b else len(b)].decode("latin-1")
+
+    def dword(rva):
+        s = layout.section_at_rva(rva, 4)
+        return struct.unpack_from("<I", s.loaded(data), rva - s.rva)[0] if s else 0
+
+    out = []
+    rva, size = layout.directory(DIR_IMPORT)
+    while rva and size:  # up to the descriptor of zeros (the directory's size is not always the table's)
+        ilt, name_rva, iat = dword(rva), dword(rva + 12), dword(rva + 16)
+        if not name_rva:
+            break
+        dll, k = cstr(name_rva), 0
+        while True:
+            e = dword((ilt or iat) + 4 * k)
+            if not e:
+                break
+            out.append((layout.image_base + iat + 4 * k, dll, f"#{e & 0xFFFF}" if e & 0x80000000 else cstr(e + 2)))
+            k += 1
+        rva += 20
+    return out
+
+
 def base_relocation_fields(layout, data):
     """the VAs of the fields the base relocations fix (HIGHLOW only; ABSOLUTE entries pad); another type: ValueError"""
     rva, size = layout.directory(DIR_BASERELOC)
