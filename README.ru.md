@@ -84,6 +84,7 @@ rt note 0x4012a0 hypothesis "по строке 'savegame v%d'"
 | Переписать программу | `header asm vsproj compile-check match libmatch wave` |
 | Проверить переписанное | `equiv capture/run/static/...`, `static_check.py`, `equiv_symex.py`, `decomp_diff.py`, `progress mark coverage` |
 | .NET-игры | `net xnb fx` |
+| Ресурсы exe или DLL (строки для перевода, иконки, версия) | `rsrc list/strings/put-strings/extract` |
 
 ## Переписывание программы: кратчайший путь
 

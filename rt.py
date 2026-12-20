@@ -39,6 +39,8 @@
     rt pair diff <source> --source-export D --export D   the pairs classed by their decompilations (RtExportDecomp)
     rt pair port <source> [--strict]   <source>'s journals (names, plates, signatures, call sites, data, types)
                                        carried over by the pairs, for rt apply after a review
+    rt rsrc list|strings|put-strings|extract [FILE] ...   a PE file's resources (default the project's binary):
+                                       the string tables out to a TSV and back in, icons and version as files
     rt pair gaps <source>              candidates for the unpaired functions by the object files' order
     rt pair shifts <source> [--min-votes N]   where struct layouts moved, by the pairs' field offsets
     rt vsproj <dir> [--force]         a Visual Studio solution: the program from its MASM export (byte for byte) and
@@ -1569,6 +1571,15 @@ def main(argv=None):
     s.add_argument("--json", action="store_true", help="every verdict as a JSON line")
     s = sub.add_parser("wave", add_help=False, help="rebuilding functions as C++ by waves of agents: packets, checks, "
                        "admission (retools/wave; rt wave -h)")
+    s = sub.add_parser("rsrc", help="a PE file's resources: list, string tables out and back in, icons and the "
+                       "version block as files (rt_rsrc.py)")
+    s.add_argument("action", choices=["list", "strings", "put-strings", "extract"])
+    s.add_argument("file", nargs="?", help="the exe or DLL (default the project's binary)")
+    s.add_argument("tsv", nargs="?", help="put-strings: the strings (id, language, text), as rt rsrc strings writes")
+    s.add_argument("-o", "--out", help="strings: the TSV; put-strings: the new file; extract: the folder")
+    s.add_argument("--lang", help="put-strings: the language (hex, 0419) of a block the file does not have yet")
+    s.add_argument("--codepage", type=int, help="extract: the .rc's code page (default the version's translation)")
+    s.add_argument("--force", action="store_true", help="put-strings: write a file with an overlay anyway")
     s = sub.add_parser("pair", help="another build of the program (a project of its own): functions and globals paired, "
                        "the pairs compared by decompilation (rt_pair.py)")
     s.add_argument("action", choices=["match", "diff", "port", "gaps", "shifts"])
@@ -1788,6 +1799,10 @@ def run(a):
                   f"{cfg['program']}  [{cfg['ghidra_dir']}]")
         return 0
 
+    if c == "rsrc":  # a file: the project only for its binary when none is given; no bridge
+        import rt_rsrc
+        return rt_rsrc.rsrc_cli(a, sys.modules[__name__],
+                                None if a.file else load_project(default_project(a.project)))
     if c == "compile-check":  # files only: no project, no bridge
         import rt_vs
         return rt_vs.compile_check_cli(None, a, sys.modules[__name__])

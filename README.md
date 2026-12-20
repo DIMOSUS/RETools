@@ -82,6 +82,7 @@ import: `rt new demo2 C:\Demo\game.exe`, then `rt -p demo2 apply projects\demo\g
 | Rewrite a program | `header asm vsproj compile-check match libmatch wave` |
 | Verify a rewrite | `equiv capture/run/static/...`, `static_check.py`, `equiv_symex.py`, `decomp_diff.py`, `progress mark coverage` |
 | .NET games | `net xnb fx` |
+| Resources of an exe or DLL (strings for translation, icons, version) | `rsrc list/strings/put-strings/extract` |
 
 ## Rewriting a program: the shortest path
 

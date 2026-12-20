@@ -37,7 +37,29 @@ see [projects.md](projects.md#the-journal). Multi-line comments, including blank
 
 `retools\formats\pe.py` reads a PE image's layout once for every reader (headers, data directories, section table, base
 relocation fields), `coff.py` COFF objects, `archive.py` COFF archives (`.lib`). Each consumer keeps its own view (the
-file's bytes, the loader's, the IAT bound to the emulator's stubs).
+file's bytes, the loader's, the IAT bound to the emulator's stubs). `pe.imports()` lists the import directory by IAT
+slot.
+
+## Resources
+
+`retools\formats\rsrc.py` reads `.rsrc`: the tree (type, name, language), string tables, icon groups (into `.ico`
+files), the version block (into a `VERSIONINFO` statement). Writing goes through Windows' resource updater
+(`retools\platform\winres.py`) on a copy, which rebuilds the section and the headers. `rt rsrc` (default: the project's
+binary):
+
+```
+rt rsrc list game.exe                                   type, name, language, size
+rt rsrc strings texts.dll -o strings.tsv                id, language, text
+rt rsrc put-strings texts.dll ru.tsv -o out\texts.dll [--lang 0419]
+rt rsrc extract game.exe --out res                      icons, manifests, the rest as .bin, strings.tsv, resources.rc
+```
+
+The strings TSV is UTF-8 with a header line; `\t`, `\r`, `\n` and `\\` are escaped, so a text stays on its line. For
+put-strings a row's language may be empty: the language its block has in the file (a block in two languages needs it
+given; a block the file does not have yet takes `--lang`, else the file's most common one). A string the TSV leaves out
+keeps its text. The new file is read back and checked; a file with data past its sections (an overlay, which the updater
+drops) is refused without `--force`. `resources.rc` is ASCII with `\x` escapes of a code page - the version block's
+translation when it is an ANSI one, else the ANSI code page of the resources' language (1251 for Russian) - for rc.exe.
 
 ## Compatibility
 
