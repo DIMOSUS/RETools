@@ -115,6 +115,60 @@ class Pairing(unittest.TestCase):
         self.assertEqual(m.inconsistent(), [])
 
 
+class Porting(unittest.TestCase):
+    HEAD = "# program old.exe sha256 " + "0" * 64 + " base 0x00400000\n"
+
+    def journals(self, d):
+        files = {"names": "address,kind,name,comment\n0x00500000,label,g_Score,\n0x00500004,label,DAT_00500004,\n",
+                 "comments": "address,type,text\n0x00401000,plate,\"Draws the HUD.\n# of frames: one\n[code analysis] old tag\"\n",
+                 "signatures": "address,function,prototype\n0x00401000,Hud::Draw,void __cdecl Draw(int a)\n"
+                               "0x00401000,keepregs,ECX\n",
+                 "callsites": "address,prototype\n0x00401005,void __stdcall callsite(int x)\n",
+                 "data": "address,type\n0x00500000,int\n0x00500008,float\n"}
+        out = {k: d / f"{k}.csv" for k in files}
+        for k, text in files.items():
+            out[k].write_text(self.HEAD + text, encoding="utf-8")
+        out["types"] = d / "types.h"
+        out["types"].write_text("// program old.exe sha256 " + "0" * 64 + " base 0x00400000\nstruct Hud { int x; };\n",
+                                encoding="utf-8")
+        return out
+
+    def test_journals_carried_over(self):
+        from retools.pair import port
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        d = Path(td.name)
+        pairs = [(0x401000, 0x601000, "Hud::Draw", "anchor:strs", "0.900"),  # medium: an anchor
+                 (0x402000, 0x602000, "Hud::Twice", "neighbour", "0.700"),  # one name, two pairs: neither
+                 (0x40a000, 0x60a000, "Hud::Twice", "neighbour", "0.700"),
+                 (0x403000, 0x603000, "Crt::Free", "anchor:imps", "0.900"),  # library
+                 (0x404000, 0x604000, "Menu::Open", "order", "0.600"),  # named there already
+                 (0x420000, 0x630000, "Menu::Lone", "order", "0.600")]  # low: no neighbour supports it
+        targets = {0x601000: "FUN_00601000", 0x604000: "Menu::Show", 0x630000: "FUN_00630000"}
+        p = port.Port(self.journals(d), pairs, {0x500000: 0x700000, 0x500004: 0x700004}, targets, ("Crt",),
+                      source="old", sites_from={0x401000: [0x401003, 0x401005]},
+                      sites_to={0x601000: [0x601010, 0x601020]})
+        names = {r[2]: r for r in p.names}
+        self.assertEqual(set(names), {"Hud::Draw", "Menu::Lone", "g_Score"})
+        self.assertTrue(names["Hud::Draw"][3].startswith("Draws the HUD.\n# of frames: one\n[pair, medium] from old 0x00401000"))
+        self.assertIn("[pair, low]", names["Menu::Lone"][3])
+        self.assertEqual(names["g_Score"][:3], ("0x00700000", "label", "g_Score"))
+        self.assertEqual(p.signatures, [("0x00601000", "Hud::Draw", "void __cdecl Draw(int a)")])
+        self.assertEqual(p.callsites, [("0x00601020", "void __stdcall callsite(int x)")])
+        self.assertEqual(p.data, [("0x00700000", "int")])
+        self.assertEqual(p.stats["left out: a name two pairs give"], 2)
+        self.assertEqual(p.stats["left out: named there already"], 1)
+        written = p.write(d / "out", "program new.exe sha256 " + "1" * 64 + " base 0x00400000")
+        self.assertEqual([w.name for w in written], ["names.csv", "signatures.csv", "callsites.csv", "data.csv",
+                                                     "types.h"])
+        for w in written:
+            first = w.read_text(encoding="utf-8").splitlines()[0]
+            self.assertRegex(first, r"^(#|//) program new\.exe sha256 1{64} base 0x00400000$")
+        self.assertIn("struct Hud", (d / "out" / "types.h").read_text(encoding="utf-8"))
+        strict = port.Port(self.journals(d), pairs, {}, targets, ("Crt",), strict=True)
+        self.assertEqual([r[2] for r in strict.names], ["Hud::Draw"])
+
+
 class Decompilations(unittest.TestCase):
     MARK = decomp.library_mark(("Crt",))
 

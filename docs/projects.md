@@ -94,7 +94,15 @@ constants, distinctive immediates, then the call graph, the globals the pairs ag
 callees disagree. `diff` compares each pair's decompilations (`rt script ghidra_scripts\RtExportDecomp.java <dir>` per
 project, bridge stopped) with Ghidra's own names numbered and the other build's addresses named after the pairs, and
 classes it `same`, `layout` (only struct offsets differ), `library`, `consts` or `structure`. `--library Crt,Stl` keeps
-the library's namespaces out of both. Carrying names, signatures and types over to the new build is not part of it yet.
+the library's namespaces out of all three.
+
+`rt -p new pair port old` carries `old`'s journals over by the pairs into `projects\new\pair\old\port\`: `names.csv`
+(each paired function's name with its plate's description and a tag of where it came from and how sure the pair is -
+`medium` for an anchor or a pair with a neighbour in address order, `low` for the rest; mapped globals' labels),
+`signatures.csv` (the old placement: `rt abi --conflicts` then shows where the new code puts the parameters),
+`callsites.csv` (indirect calls, the i-th to the i-th, when both functions have as many), `data.csv` and `types.h`, each
+with the new program's identity line. A function named in `new` already, a name two pairs give, library and unnamed
+functions are left out; `--strict` keeps only `medium`. Review them, then `rt -p new apply projects\new\pair\old\port\*`.
 
 **`rt rebuild-check`** proves the journals are the source of truth: it imports the project's binary afresh (kept in
 `<project>\golden` while the binary's SHA-256 matches, so a check takes minutes; `--fresh` imports again), replays every

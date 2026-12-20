@@ -24,7 +24,7 @@ checkers --------/        |
 | `retools\build\` | the build driver copied into each solution (standard library, runs without RETools) and the solution's file templates |
 | `retools\wave\` | `rt wave` ([retools/wave/README.md](../retools/wave/README.md)) |
 | `rt_vs.py`, `rt_header03.py`, `rt_match.py`, `rt_ltcg.py`, `rt_proven.py`, `libmatch.py` | solution generator, C++03 header, matching decompilation, LTCG glue, proven-source import, static-library matching ([reconstruction.md](reconstruction.md)) |
-| `rt_pair.py`, `retools\pair\` | `rt pair`: two builds of one program, functions and globals paired, the pairs compared by decompilation ([projects.md](projects.md)); the features read from code (capstone) in `rt_pair.py`, the rest standard library |
+| `rt_pair.py`, `retools\pair\` | `rt pair`: two builds of one program, functions and globals paired, the pairs compared by decompilation, the journals carried over by the pairs ([projects.md](projects.md)); what is read from code (capstone) in `rt_pair.py`, the rest standard library |
 | `rt_equiv.py`, `equiv_*.py`, `symex_*.py`, `static_check.py`, `decomp_diff.py`, `mutate_static.py` | emulator sandbox, static and symbolic checkers, diagnostics ([verification.md](verification.md)) |
 | `cov_collect.py` | coverage collector (a debugger) for `rt coverage collect` |
 | `bridge_cache.py` | on-disk cache of the bridge's read-only answers, keyed by the database revision |

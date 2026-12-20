@@ -37,6 +37,8 @@
     rt pair match <source> [--source-funcs F] [--funcs F] [--library NS,..] [--out DIR]   the functions and globals
                                        of another build (project <source>) paired with this one's (rt_pair.py)
     rt pair diff <source> --source-export D --export D   the pairs classed by their decompilations (RtExportDecomp)
+    rt pair port <source> [--strict]   <source>'s journals (names, plates, signatures, call sites, data, types)
+                                       carried over by the pairs, for rt apply after a review
     rt vsproj <dir> [--force]         a Visual Studio solution: the program from its MASM export (byte for byte) and
                                        C++ in place of functions, one at a time (rt_vs.py); --only proven: just
                                        src/proven and src/unproven/static again, on gen/ of the last full run
@@ -1567,7 +1569,7 @@ def main(argv=None):
                        "admission (retools/wave; rt wave -h)")
     s = sub.add_parser("pair", help="another build of the program (a project of its own): functions and globals paired, "
                        "the pairs compared by decompilation (rt_pair.py)")
-    s.add_argument("action", choices=["match", "diff"])
+    s.add_argument("action", choices=["match", "diff", "port"])
     s.add_argument("source", help="the project of the other build, the one names come from")
     s.add_argument("--out", help="the folder of the results (default projects/<project>/pair/<source>)")
     s.add_argument("--source-funcs", help="match: the source's function list from a file (rt functions -l N output, "
@@ -1579,7 +1581,11 @@ def main(argv=None):
                    "of the share of paired functions, diff leaves their pairs out")
     s.add_argument("--source-export", help="diff: RtExportDecomp's export of the source")
     s.add_argument("--export", help="diff: RtExportDecomp's export of the project")
-    s.add_argument("--pairs", help="diff: a pairs.tsv (default <out>/pairs.tsv; its globals.tsv next to it)")
+    s.add_argument("--pairs", help="diff, port: a pairs.tsv (default <out>/pairs.tsv; its globals.tsv next to it)")
+    s.add_argument("--strict", action="store_true", help="port: only the pairs of tier medium (an anchor, or a "
+                   "neighbour in address order)")
+    s.add_argument("--no-callsites", action="store_true", help="port: no call-site prototypes (they need capstone "
+                   "and both function lists)")
     s = sub.add_parser("equiv", help="snapshots at function entries of the running program, for the equivalence sandbox (rt_equiv.py)")
     s.add_argument("action", choices=["capture", "list", "boundary", "run", "mutate", "fuzz", "input", "derive", "static"]); s.add_argument("args", nargs="*")
     s.add_argument("--src", help="run: a solution source (its REPLACE line) compiled here as the new code; mutate: the source to mutate (default: the latest round's verified one)")
