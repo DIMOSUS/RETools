@@ -1,5 +1,5 @@
 #pragma once
-// An exception log from inside a 32-bit program: a vectored handler (it runs before the program's own SEH and crash
+// An exception log from inside a program (x86 or x64): a vectored handler (it runs before the program's own SEH and crash
 // handlers) writes the first exceptions of the serious kinds - code, the address as module+offset, what an access
 // violation touched, the registers, the return addresses on the stack - and lets the normal handling go on. Other
 // error codes (C++ exceptions, breakpoints, the CRT's) get a short line of their own budget. The program's ways out -

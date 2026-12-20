@@ -74,6 +74,6 @@ translation when it is an ANSI one, else the ANSI code page of the resources' la
   A solution made by an earlier `rt vsproj` gets new configurations on the next run.
 - **MGFX** is read and written in version 8 (MonoGame 3.6); see [dotnet.md](dotnet.md).
 - **Platform**: Windows only. 32-bit x86 is the supported target of the rewrite and verification tools; reading, naming and
-  coverage work on x64 programs too, and so do `rt rsrc`, `rt bytepatch`, `rt ptrtables` (8-byte pointers) and `rt watch`.
-  x86 only: `rt header`/`asm`/`vsproj`/`match`, the equivalence checkers, `rt abi`, `msvc_rtti.py`, `libmatch`, `rt pair`,
-  `rt reach`, `rt unpack`, `runtime/` and `rt proxy`.
+  coverage work on x64 programs too, and so do `rt rsrc`, `rt bytepatch`, `rt ptrtables` (8-byte pointers), `rt watch`,
+  `scripts\msvc_rtti.py`, `runtime/` (hooks, crash log) and `rt proxy --x64`. x86 only: `rt header`/`asm`/`vsproj`/
+  `match`, the equivalence checkers, `rt abi`, `libmatch`, `rt pair`, `rt reach` and `rt unpack`.

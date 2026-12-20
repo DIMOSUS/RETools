@@ -1,8 +1,11 @@
 #pragma once
-// Patching a 32-bit program from inside it (a DLL of yours loaded into it: a proxy DLL from rt proxy, an import
-// rt unpack build --add-import gave the exe, an injector): every patch checks the original bytes first, writes
-// through VirtualProtect and flushes the instruction cache. A function of the program is replaced by a jump into
+// Patching a program from inside it (a DLL of yours loaded into it: a proxy DLL from rt proxy, an import
+// rt unpack build --add-import gave the exe, an injector), x86 and x64: every patch checks the original bytes first,
+// writes through VirtualProtect and flushes the instruction cache. A function of the program is replaced by a jump into
 // yours, or wrapped with its original still callable through a trampoline; an imported function by its IAT slot.
+// A jump is always the 5-byte E9 rel32; on x64 a target further than 2 GB (your DLL, usually) is reached through a
+// relay allocated next to the patched code (jmp [rip+0] and the address), and trampolines lie there too. In an x64
+// prologue given to Hook, mind RIP-relative operands ([rip+disp]): copied elsewhere they would point elsewhere.
 #include <windows.h>
 #include <cstddef>
 #include <cstdint>

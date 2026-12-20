@@ -172,8 +172,11 @@ basis, not just the name.
   folder). For the same reason `rt.cmd` mangles a regex with `|`: use `./rt` from Git Bash or quote it.
 - **Types.** Ghidra's headless parser does not choose between types of one name: the bridge takes the root category, else
   the first by path. A type missing from the program is looked up in `windows_vs12_32/64.gdt` and `generic_clib*.gdt`.
-- **RTTI** (`scripts\msvc_rtti.py`) is x86 only; x64 RTTI uses relative offsets it does not parse. `operator delete` is found
-  by voting over destructors; if it says `operator delete: not found`, destructors stay `vfNN`.
+- **RTTI** (`scripts\msvc_rtti.py`): x86 and x64 (its tables hold offsets from the image base; a locator of signature 1
+  names itself, which rules out chance matches). A flat memory dump without a PE header of its own needs `--x64`.
+  `operator delete` is found by voting over destructors; if it says `operator delete: not found`, destructors stay
+  `vfNN`. In an x64 program built with incremental linking the vftable slots are the linker's jump thunks, not the
+  functions.
 - `rt new` with auto-analysis of 10-20 MB of code takes minutes; `rt.json` appears only after a successful import. After a
   failed import read the output and delete `projects\<name>`.
 - Ghidra refuses project folders under a path with a `.`-element (a worktree in `.claude\worktrees\` cannot import).

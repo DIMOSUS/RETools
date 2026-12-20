@@ -37,20 +37,29 @@ void Where(uintptr_t a, char* out, size_t n) {
   if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                          reinterpret_cast<LPCSTR>(a), &m) && GetModuleFileNameA(m, path, MAX_PATH)) {
     const char* name = strrchr(path, '\\');
-    snprintf(out, n, "%08lx (%s+%lx)", static_cast<unsigned long>(a), name ? name + 1 : path,
-             static_cast<unsigned long>(a - reinterpret_cast<uintptr_t>(m)));
+    snprintf(out, n, "%0*llx (%s+%llx)", static_cast<int>(2 * sizeof(uintptr_t)), static_cast<unsigned long long>(a),
+             name ? name + 1 : path, static_cast<unsigned long long>(a - reinterpret_cast<uintptr_t>(m)));
   } else {
-    snprintf(out, n, "%08lx", static_cast<unsigned long>(a));
+    snprintf(out, n, "%0*llx", static_cast<int>(2 * sizeof(uintptr_t)), static_cast<unsigned long long>(a));
   }
 }
 
-// return addresses on a stack: the words that point into a module
+// the handler's own thread is inside it: an exception it raises itself is not the program's
+thread_local bool t_inside;
+
+// return addresses on a stack: the words that point into a module - no further than the thread's stack goes
 void Stack(const void* sp, const char* head) {
   char line[900];
   int k = snprintf(line, sizeof line, "%s", head);
   const auto* p = static_cast<const uintptr_t*>(sp);
+  ULONG_PTR low = 0, high = 0;
+  GetCurrentThreadStackLimits(&low, &high);
+  int words = 256;
+  if (high > reinterpret_cast<ULONG_PTR>(sp))
+    words = static_cast<int>((high - reinterpret_cast<ULONG_PTR>(sp)) / sizeof(uintptr_t)) < words
+                ? static_cast<int>((high - reinterpret_cast<ULONG_PTR>(sp)) / sizeof(uintptr_t)) : words;
   int found = 0;
-  for (int i = 0; i < 256 && found < 10 && k < static_cast<int>(sizeof line) - 120; i++) {
+  for (int i = 0; i < words && found < 10 && k < static_cast<int>(sizeof line) - 120; i++) {
     uintptr_t v;
     __try {
       v = p[i];
@@ -82,7 +91,17 @@ bool InSystemProbe(const void* at) {
   return !_stricmp(name, "kernel32.dll") || !_stricmp(name, "KernelBase.dll");
 }
 
+LONG CALLBACK Logged(EXCEPTION_POINTERS* e);
+
 LONG CALLBACK Handler(EXCEPTION_POINTERS* e) {
+  if (t_inside) return EXCEPTION_CONTINUE_SEARCH;
+  t_inside = true;
+  const LONG r = Logged(e);
+  t_inside = false;
+  return r;
+}
+
+LONG CALLBACK Logged(EXCEPTION_POINTERS* e) {
   const DWORD code = e->ExceptionRecord->ExceptionCode;
   const void* at = e->ExceptionRecord->ExceptionAddress;
   const bool serious = code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_ILLEGAL_INSTRUCTION ||
@@ -104,16 +123,24 @@ LONG CALLBACK Handler(EXCEPTION_POINTERS* e) {
   char extra[64] = "";
   if (code == EXCEPTION_ACCESS_VIOLATION && e->ExceptionRecord->NumberParameters >= 2) {
     const ULONG_PTR kind = e->ExceptionRecord->ExceptionInformation[0];
-    snprintf(extra, sizeof extra, " (%s %08lx)", kind == 8 ? "executing" : kind ? "writing" : "reading",
-             static_cast<unsigned long>(e->ExceptionRecord->ExceptionInformation[1]));
+    snprintf(extra, sizeof extra, " (%s %0*llx)", kind == 8 ? "executing" : kind ? "writing" : "reading",
+             static_cast<int>(2 * sizeof(uintptr_t)),
+             static_cast<unsigned long long>(e->ExceptionRecord->ExceptionInformation[1]));
   }
-#ifdef _M_IX86
   const CONTEXT* c = e->ContextRecord;
+#ifdef _M_IX86
   Log("EXCEPTION %08lx at %s%s, thread %lu | eax %08lx ebx %08lx ecx %08lx edx %08lx esi %08lx edi %08lx ebp %08lx "
       "esp %08lx", code, where, extra, GetCurrentThreadId(), c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi, c->Edi, c->Ebp,
       c->Esp);
   Stack(reinterpret_cast<const void*>(c->Esp), "  stack:");
+#elif defined(_M_X64)
+  Log("EXCEPTION %08lx at %s%s, thread %lu | rax %llx rbx %llx rcx %llx rdx %llx rsi %llx rdi %llx rbp %llx rsp %llx "
+      "r8 %llx r9 %llx r10 %llx r11 %llx r12 %llx r13 %llx r14 %llx r15 %llx", code, where, extra, GetCurrentThreadId(),
+      c->Rax, c->Rbx, c->Rcx, c->Rdx, c->Rsi, c->Rdi, c->Rbp, c->Rsp, c->R8, c->R9, c->R10, c->R11, c->R12, c->R13,
+      c->R14, c->R15);
+  Stack(reinterpret_cast<const void*>(c->Rsp), "  stack:");
 #else
+  (void)c;
   Log("EXCEPTION %08lx at %s%s, thread %lu", code, where, extra, GetCurrentThreadId());
 #endif
   return EXCEPTION_CONTINUE_SEARCH;

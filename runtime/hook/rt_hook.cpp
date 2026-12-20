@@ -28,11 +28,81 @@ bool Write(addr_t addr, const void* data, size_t size) {
 
 bool WriteU32(addr_t addr, uint32_t value) { return Write(addr, &value, 4); }
 
+// executable slots of 32 bytes - trampolines, and on x64 the relays a far jump goes through - in pools of pages
+// taken as needed. On x64 a pool must lie within 2 GB of the code that jumps into it (a rel32 reaches no further):
+// it is allocated next to it. Hooks are installed once, from DllMain or at the entry point; a full pool fails the
+// hook, it does not look like a prologue that differs.
+constexpr size_t kSlot = 32, kPool = 16 * 4096;
+struct Pool {
+  uint8_t* base;
+  size_t used;
+};
+static Pool g_pools[64];
+static int g_npools;
+
+static bool Near(addr_t a, addr_t b) {
+  const int64_t d = static_cast<int64_t>(a) - static_cast<int64_t>(b);
+  return d > -0x7FFF0000LL && d < 0x7FFF0000LL;
+}
+
+static uint8_t* AllocNear(addr_t at) {
+#ifdef _WIN64
+  SYSTEM_INFO si;
+  GetSystemInfo(&si);
+  const addr_t gran = si.dwAllocationGranularity;
+  // free regions up to ~2 GB below and above, nearest first
+  for (addr_t d = gran; d < 0x7FF00000; d += gran) {
+    for (int sign = -1; sign <= 1; sign += 2) {
+      const addr_t p = sign < 0 ? (at > d ? ((at - d) & ~(gran - 1)) : 0) : ((at + d) & ~(gran - 1));
+      if (!p || p < reinterpret_cast<addr_t>(si.lpMinimumApplicationAddress) ||
+          p > reinterpret_cast<addr_t>(si.lpMaximumApplicationAddress))
+        continue;
+      MEMORY_BASIC_INFORMATION mbi;
+      if (!VirtualQuery(reinterpret_cast<void*>(p), &mbi, sizeof mbi) || mbi.State != MEM_FREE) continue;
+      if (void* m = VirtualAlloc(reinterpret_cast<void*>(p), kPool, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE))
+        return static_cast<uint8_t*>(m);
+    }
+  }
+  return nullptr;
+#else
+  (void)at;
+  return static_cast<uint8_t*>(VirtualAlloc(nullptr, kPool, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+#endif
+}
+
+// a slot of 32 executable bytes within a rel32's reach of `at`
+static uint8_t* Slot(addr_t at) {
+  for (int i = 0; i < g_npools; i++) {
+    Pool& p = g_pools[i];
+    if (p.used + kSlot <= kPool && Near(reinterpret_cast<addr_t>(p.base), at)) {
+      uint8_t* s = p.base + p.used;
+      p.used += kSlot;
+      return s;
+    }
+  }
+  if (g_npools == 64) return nullptr;
+  uint8_t* m = AllocNear(at);
+  if (!m) return nullptr;
+  g_pools[g_npools++] = {m, kSlot};
+  return m;
+}
+
 static bool Rel(uint8_t op, addr_t at, const void* to, int nops) {
   uint8_t buf[32];
   if (nops < 0 || nops > 27) return false;
+  addr_t target = reinterpret_cast<addr_t>(to);
+  if (!Near(target, at + 5)) {
+    // x64, a target further than 2 GB: through a relay next to `at` - jmp qword ptr [rip+0] and the address
+    uint8_t* r = Slot(at);
+    if (!r) return false;
+    const uint8_t abs_jmp[6] = {0xFF, 0x25, 0, 0, 0, 0};
+    memcpy(r, abs_jmp, 6);
+    memcpy(r + 6, &target, sizeof target);
+    FlushInstructionCache(GetCurrentProcess(), r, 6 + sizeof target);
+    target = reinterpret_cast<addr_t>(r);
+  }
   buf[0] = op;
-  const int32_t rel = static_cast<int32_t>(reinterpret_cast<addr_t>(to) - (at + 5));
+  const int32_t rel = static_cast<int32_t>(target - (at + 5));
   memcpy(buf + 1, &rel, 4);
   memset(buf + 5, 0x90, nops);
   return Write(at, buf, 5 + nops);
@@ -41,28 +111,17 @@ static bool Rel(uint8_t op, addr_t at, const void* to, int nops) {
 bool Jmp(addr_t at, const void* to, int nops) { return Rel(0xE9, at, to, nops); }
 bool Call(addr_t at, const void* to, int nops) { return Rel(0xE8, at, to, nops); }
 
-// trampolines: 32-byte slots in executable pages taken as needed (hooks are installed once, from DllMain or at the
-// entry point; a full pool fails the hook, it does not look like a prologue that differs)
-static uint8_t* g_tramp;
-static size_t g_trampUsed;
-constexpr size_t kTrampSlot = 32, kTrampPool = 16 * 4096;
-
 void* HookWithTrampoline(addr_t at, std::initializer_list<uint8_t> prologue, const void* ours) {
   const size_t n = prologue.size();
-  if (n < 5 || n + 5 > kTrampSlot || !Match(at, prologue)) return nullptr;
-  if (!g_tramp) {
-    g_tramp = static_cast<uint8_t*>(VirtualAlloc(nullptr, kTrampPool, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
-    if (!g_tramp) return nullptr;
-  }
-  if (g_trampUsed + kTrampSlot > kTrampPool) return nullptr;
-  uint8_t* t = g_tramp + g_trampUsed;
+  if (n < 5 || n + 5 > kSlot || !Match(at, prologue)) return nullptr;
+  uint8_t* t = Slot(at);  // near `at`: the jump back is a rel32
+  if (!t) return nullptr;
   memcpy(t, prologue.begin(), n);
   t[n] = 0xE9;
   const int32_t back = static_cast<int32_t>((at + n) - (reinterpret_cast<addr_t>(t) + n + 5));
   memcpy(t + n + 1, &back, 4);
   FlushInstructionCache(GetCurrentProcess(), t, n + 5);
   if (!Jmp(at, ours, static_cast<int>(n) - 5)) return nullptr;
-  g_trampUsed += kTrampSlot;
   return t;
 }
 

@@ -1,8 +1,11 @@
-"""MSVC RTTI of a 32-bit PE (MSVC 6 .. 2019 x86): TypeDescriptors -> CompleteObjectLocators -> vftables,
+"""MSVC RTTI of a PE (MSVC 6 .. 2022; x86 and x64): TypeDescriptors -> CompleteObjectLocators -> vftables,
 ClassHierarchyDescriptors -> base classes. Ghidra's own RTTI analyzer often finds nothing in old images.
+x86 holds absolute addresses in the tables; x64 image-relative offsets (a COL of signature 1 names itself by its
+offset, which tells a real one from a chance match) and 8-byte pointers in the vftables.
 
     msvc_rtti.py <exe|dll> [-o <dir>]               a PE file as on disk (sections mapped by its headers)
-    msvc_rtti.py <dump.bin> --base 0x400000 [-o d]  a flat memory image (e.g. a packed exe dumped at its OEP)
+    msvc_rtti.py <dump.bin> --base 0x400000 [-o d]  a flat memory image (e.g. a packed exe dumped at its OEP); its
+                                                    own PE header, when it has one, says x86 or x64 (else --x64)
     --code 0x401000-0x782000 (repeatable)           code ranges, when the headers lie: a packer's single
                                                     section spanning the whole image
 
@@ -12,7 +15,6 @@ Writes to <dir> (default: next to the input):
                        is named after the most basic class whose vftable has it at that slot), deleting
                        destructors as Class::scalar_deleting_destructor
 Then:  rt apply <name>_rtti.csv        (hand-made names applied later win)
-x64 RTTI (image-relative offsets) is not handled.
 """
 import argparse
 import collections
@@ -33,10 +35,10 @@ def load(path, base):
         if data[pe:pe + 4] != b"PE\0\0":
             raise SystemExit("no PE header")
         machine, nsec = struct.unpack_from("<HH", data, pe + 4)
-        if machine != 0x14C:
-            raise SystemExit(f"machine 0x{machine:X}: only x86 (0x14C) is handled")
+        if machine not in (0x14C, 0x8664):
+            raise SystemExit(f"machine 0x{machine:X}: only x86 (0x14C) and x64 (0x8664) are handled")
         opt = pe + 24
-        b = struct.unpack_from("<I", data, opt + 28)[0]
+        b = struct.unpack_from("<Q", data, opt + 24)[0] if machine == 0x8664 else struct.unpack_from("<I", data, opt + 28)[0]
         size = struct.unpack_from("<I", data, opt + 56)[0]
         img = bytearray(size)
         hdr = struct.unpack_from("<I", data, opt + 60)[0]
@@ -59,7 +61,8 @@ def load(path, base):
     if not code:
         code = [(b, b + len(img))]
         other = [(b, b + len(img))]
-    return bytes(img), b, code, other
+    x64 = pe is not None and img[pe:pe + 4] == b"PE\0\0" and struct.unpack_from("<H", img, pe + 4)[0] == 0x8664
+    return bytes(img), b, code, other, x64
 
 
 def main():
@@ -68,9 +71,12 @@ def main():
     ap.add_argument("--base", type=lambda s: int(s, 0))
     ap.add_argument("-o", "--out")
     ap.add_argument("--code", action="append", default=[], help="lo-hi code range (hex), repeatable")
+    ap.add_argument("--x64", action="store_true", help="a flat image without a PE header of its own: x64 RTTI")
     a = ap.parse_args()
 
-    d, B, code, _ = load(a.image, a.base)
+    d, B, code, _, x64 = load(a.image, a.base)
+    x64 = x64 or a.x64
+    W = 8 if x64 else 4  # a pointer's width: the vftable slots, the word before a vftable, a TypeDescriptor's fields
     end = B + len(d)
     if a.code:
         code = [tuple(int(x, 16) for x in r.split("-")) for r in a.code]
@@ -88,6 +94,13 @@ def main():
     def u32(x):
         return struct.unpack_from("<I", d, x - B)[0] if B <= x <= end - 4 else 0
 
+    def ptr(x):
+        return struct.unpack_from("<Q" if x64 else "<I", d, x - B)[0] if B <= x <= end - W else 0
+
+    def at(v):
+        """an address a table field names: x64 fields are offsets from the image base"""
+        return B + v if x64 else v
+
     def cstr(x):
         o = x - B
         return d[o:d.index(b"\0", o)].decode("latin1")
@@ -98,57 +111,71 @@ def main():
             return s.rstrip("@").replace("@@", "").replace("@", "::")
         return "::".join(reversed([p for p in s.split("@") if p]))
 
-    # TypeDescriptors {pVFTable(type_info), spare 0, ".?AV...\0"}
+    # TypeDescriptors {pVFTable(type_info), spare 0, ".?AV...\0"} - two pointers before the name
     tds = {}
     for m in re.finditer(rb"\.\?A[VU][^\0]{1,200}\0", d):
-        td = B + m.start() - 8
-        if td < B or u32(td + 4) != 0:
+        td = B + m.start() - 2 * W
+        if td < B or ptr(td + W) != 0:
             continue
         tds[td] = cstr(B + m.start())
     if not tds:
         raise SystemExit("no RTTI type descriptors (no RTTI, packed, or not MSVC)")
-    tinfo_vft = collections.Counter(u32(t) for t in tds).most_common(1)[0][0]
-    tds = {t: n for t, n in tds.items() if u32(t) == tinfo_vft}
+    tinfo_vft = collections.Counter(ptr(t) for t in tds).most_common(1)[0][0]
+    tds = {t: n for t, n in tds.items() if ptr(t) == tinfo_vft}
 
-    def holders(values):  # dword value -> aligned addresses holding it, outside code
+    def holders(values, fmt, step):  # value -> aligned addresses holding it, outside code
         out = collections.defaultdict(list)
-        for o, (v,) in enumerate(struct.iter_unpack("<I", d[:len(d) & ~3])):
-            if v in values and not in_code(B + 4 * o):
-                out[v].append(B + 4 * o)
+        for o, (v,) in enumerate(struct.iter_unpack(fmt, d[:len(d) - len(d) % step])):
+            if v in values and not in_code(B + step * o):
+                out[v].append(B + step * o)
         return out
 
-    by_val = holders(set(tds))                    # who points at a TypeDescriptor: COLs (+12), CHD base entries
-    cols = {ref - 12 for refs in by_val.values() for ref in refs}
-    by_val.update(holders(cols))                  # who points at a COL: the dword before each vftable
+    def field(v):  # a TypeDescriptor or COL as a table field holds it
+        return v - B if x64 else v
 
-    classes = {}
-    for td, raw in tds.items():
-        c = classes.setdefault(td, {"name": demangle(raw), "raw": raw, "td": td, "vftables": [], "bases": []})
-        for ref in by_val.get(td, []):
+    # who points at a TypeDescriptor: COLs (+12), base class descriptors - a 4-byte field (an offset on x64)
+    by_td = holders({field(t) for t in tds}, "<I", 4)
+    cols = set()
+    for refs in by_td.values():
+        for ref in refs:
             col = ref - 12
             if col < B:
                 continue
-            sig, off, cd, ptd, chd = struct.unpack_from("<5I", d, col - B)
-            if sig != 0 or ptd != td:
+            sig, _, _, ptd = struct.unpack_from("<4I", d, col - B)
+            if x64 and (sig != 1 or u32(col + 20) != col - B):  # an x64 COL names itself
                 continue
-            if not c["bases"] and in_data(chd):
-                n, arr = u32(chd + 8), u32(chd + 12)
-                for i in range(min(n, 64)):
-                    c["bases"].append(demangle(tds.get(u32(u32(arr + 4 * i)), "?")))
-            for vref in by_val.get(col, []):
-                vt, slots = vref + 4, []
-                x = vt
-                while in_code(u32(x)) and len(slots) < 400:
-                    slots.append(u32(x))
-                    x += 4
-                c["vftables"].append({"offset": off, "col": col, "vftable": vt, "slots": slots})
+            if not x64 and sig != 0:
+                continue
+            if at(ptd) in tds:
+                cols.add(col)
+    # who points at a COL: the pointer before each vftable (absolute, of the pointer's width)
+    by_col = holders(cols, "<Q" if x64 else "<I", W)
+
+    classes = {}
+    for td, raw in tds.items():
+        classes.setdefault(td, {"name": demangle(raw), "raw": raw, "td": td, "vftables": [], "bases": []})
+    for col in sorted(cols):
+        _, off, cd, ptd, chd = struct.unpack_from("<5I", d, col - B)
+        c = classes[at(ptd)]
+        chd = at(chd)
+        if not c["bases"] and in_data(chd):
+            n, arr = u32(chd + 8), at(u32(chd + 12))
+            for i in range(min(n, 64)):
+                c["bases"].append(demangle(tds.get(at(u32(at(u32(arr + 4 * i)))), "?")))
+        for vref in by_col.get(col, []):
+            vt, slots = vref + W, []
+            x = vt
+            while in_code(ptr(x)) and len(slots) < 400:
+                slots.append(ptr(x))
+                x += W
+            c["vftables"].append({"offset": off, "col": col, "vftable": vt, "slots": slots})
 
     starts = sorted(v["vftable"] for c in classes.values() for v in c["vftables"])
     for c in classes.values():
         for v in c["vftables"]:
             nxt = next((s for s in starts if s > v["vftable"]), None)
             if nxt is not None:
-                v["slots"] = v["slots"][:max(0, (nxt - 4 - v["vftable"]) // 4)]
+                v["slots"] = v["slots"][:max(0, (nxt - W - v["vftable"]) // W)]
 
     # operator delete = the call most often made after "test byte [..],1" early in virtual functions
     def calls_after_test(f):
@@ -159,7 +186,7 @@ def main():
         out = []
         for j in range(i, len(code_) - 5):
             if code_[j] == 0xE8:
-                out.append((f + j + 5 + struct.unpack_from("<i", code_, j + 1)[0]) & 0xFFFFFFFF)
+                out.append((f + j + 5 + struct.unpack_from("<i", code_, j + 1)[0]) & (2 ** (8 * W) - 1))
         return out
 
     slot_funcs = {f for c in classes.values() for v in c["vftables"] for f in v["slots"]}

@@ -1623,8 +1623,9 @@ def main(argv=None):
     s.add_argument("--payload", help="your DLL, loaded from the proxy's folder")
     s.add_argument("--exe", help="load the payload only into this program (its file name)")
     s.add_argument("--out", help="the folder for the .cpp, .def (and .dll)")
-    s.add_argument("--build", action="store_true", help="compile it with the current Visual Studio (x86)")
+    s.add_argument("--build", action="store_true", help="compile it with the current Visual Studio (x86, or amd64)")
     s.add_argument("--force", action="store_true", help="write one for a KnownDLL anyway")
+    s.add_argument("--x64", action="store_true", help="for a 64-bit program: System32's DLL, ml64 stubs, amd64 build")
     s = sub.add_parser("watch", help="a program watched from outside as a debugger: exceptions, debug output, exit "
                        "code (rt_watch.py)")
     s.add_argument("--launch", help="a command line to start under the debugger")

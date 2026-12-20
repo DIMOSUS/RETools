@@ -53,8 +53,10 @@ refuses the whole run and nothing is written. Without IDs every row.
 
 ## Your code inside the program: `runtime/`, `rt proxy`
 
-`runtime\` holds C++ sources for a DLL of yours that runs inside a 32-bit program (build them into it with the
-program's patches):
+`runtime\` holds C++ sources for a DLL of yours that runs inside a program, x86 or x64 (build them into it with the
+program's patches). On x64 a jump into your DLL - usually further than the 2 GB a rel32 reaches - goes through a relay
+allocated next to the patched code, so a patch stays 5 bytes; the trampolines lie there too. A prologue given to
+`Hook` on x64 must not hold a RIP-relative operand (`[rip+disp]`): copied to the trampoline it would point elsewhere.
 
 - `runtime\hook\rt_hook.hpp` - patches that check the original bytes first: `Match`, `Write`, `Jmp`/`Call`, `Detour`
   (a function replaced), `Hook` (a function wrapped, its original kept callable through a trampoline: give its first
@@ -71,8 +73,11 @@ from its folder - every export passed on to the system's DLL (names and ordinals
 the proxy's folder, only into the program named:
 
 ```
-rt proxy winmm.dll --payload mymod.dll --exe game.exe --out C:\work\proxy --build
+rt proxy winmm.dll --payload mymod.dll --exe game.exe --out C:\work\proxy --build [--x64]
 ```
+
+`--x64` for a 64-bit program: the exports of System32's DLL, the stubs in `<name>_stubs.asm` (MSVC has no inline
+assembly on x64) assembled with ml64, an amd64 build.
 
 A KnownDLL (kernel32, user32, ...) is refused: Windows loads those from the system folder whatever lies next to the
 program. Or, for an exe you rebuild anyway, `rt unpack build --add-import mymod.dll!Init`.

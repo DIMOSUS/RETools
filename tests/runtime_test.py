@@ -89,9 +89,57 @@ def have_msvc():
         return False
 
 
-def cl(work, args, crt="/MT"):
+HOST64 = r"""
+#include <windows.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include "rt_hook.hpp"
+#include "rt_crashlog.hpp"
+
+// x64 has no naked functions: the targets are machine code in memory taken from the top of the address space - far
+// from this exe, so every jump to our functions goes through a relay
+using Fn = long long (*)(long long);
+Fn g_orig;
+long long Ours(long long a) { return g_orig(a) * 10; }
+long long Replacement(long long) { return 99; }
+DWORD WINAPI FakeTicks() { return 12345; }
+
+int main() {
+  rtcrash::Install();
+  // mov rax, rcx; add rax, 1; ret  - its first two instructions (7 bytes) the prologue a hook moves
+  const unsigned char code[] = {0x48, 0x89, 0xC8, 0x48, 0x83, 0xC0, 0x01, 0xC3, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,
+                                0xCC, 0xCC, 0x48, 0x8D, 0x04, 0x49, 0xC3};  // +16: lea rax, [rcx + rcx*2]; ret
+  auto* mem = static_cast<unsigned char*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE | MEM_TOP_DOWN,
+                                                       PAGE_EXECUTE_READWRITE));
+  memcpy(mem, code, sizeof code);
+  Fn target = reinterpret_cast<Fn>(mem), other = reinterpret_cast<Fn>(mem + 16);
+  long long dist = (long long)mem - (long long)&Ours;
+  printf("far %d\n", dist > 0x80000000LL || dist < -0x80000000LL);
+  bool hooked = rthook::Hook((rthook::addr_t)mem, {0x48, 0x89, 0xC8, 0x48, 0x83, 0xC0, 0x01}, &Ours, g_orig);
+  printf("hook %d target(4)=%lld\n", hooked, target(4));
+  printf("wrong signature refused %d\n", rthook::Match((rthook::addr_t)(mem + 16), {0x90, 0x90, 0x90}) ? 0 : 1);
+  printf("detour %d other(4)=%lld\n", rthook::Detour((rthook::addr_t)(mem + 16), &Replacement), other(4));
+  decltype(&FakeTicks) real = nullptr;
+  printf("import %d ticks=%lu\n", rthook::HookImport("kernel32.dll", "GetTickCount", &FakeTicks, real),
+         GetTickCount());
+  DWORD size = GetFileVersionInfoSizeW(L"C:\\Windows\\System32\\kernel32.dll", nullptr);
+  printf("version info %lu\n", size);
+  OutputDebugStringA("hello from the host");
+  __try {
+    *(volatile int*)16 = 1;
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    printf("access violation handled\n");
+  }
+  fflush(stdout);
+  exit(3);
+}
+"""
+
+
+def cl(work, args, crt="/MT", arch="x86"):
     from retools.platform import msvc
-    tc = msvc.vcvars_env(msvc.vcvars_bat())
+    tc = msvc.vcvars_env(msvc.vcvars_bat(), arch)
     r = subprocess.run([tc["cl"], "/nologo", "/O1", crt, "/EHa", *args], cwd=work, env=tc["env"],
                        capture_output=True, text=True, errors="replace")
     if r.returncode:
@@ -111,7 +159,7 @@ class Runtime(unittest.TestCase):
                "/Fe:host.exe", "/link", "/MACHINE:X86", "version.lib", "/DYNAMICBASE:NO"],
            crt="/MD")  # the CRT from a DLL, as a game's msvcrt.dll: its exit() is an import the crash log can take
         cl(w, ["/LD", "payload.cpp", "/Fe:payload.dll", "/link", "/MACHINE:X86"])
-        cpp, dfile = rt_proxy.generate("version.dll", "payload.dll", "host.exe")
+        cpp, dfile, _ = rt_proxy.generate("version.dll", "payload.dll", "host.exe")
         (w / "version_proxy.cpp").write_text(cpp, encoding="utf-8")
         (w / "version.def").write_text(dfile, encoding="utf-8")
         rt_proxy.build(w, "version")
@@ -132,6 +180,7 @@ class Runtime(unittest.TestCase):
         self.assertTrue((self.tmp / "payload_loaded.txt").exists())
         log = (self.tmp / "host.exe.crashlog.txt").read_text(encoding="utf-8", errors="replace")
         self.assertRegex(log, r"EXCEPTION c0000005 at \w+ \(host\.exe\+\w+\) \(writing 00000010\)")
+        self.assertEqual(log.count("EXCEPTION "), 1)
         self.assertIn("exit(3) called", log)
         self.assertRegex(log, r"exit\(3\) called.*host\.exe\+")  # who called it
 
@@ -153,6 +202,45 @@ class Runtime(unittest.TestCase):
         self.assertRegex(text, r"exception 0xc0000005 access violation at 0x\w+ \(host\.exe\+0x\w+\), writing "
                                r"0x00000010, thread \d+, first chance")
         self.assertIn("exited with code 3", text)
+
+
+@unittest.skipUnless(sys.platform == "win32" and have_msvc(), "Visual Studio with the C++ tools")
+class Runtime64(unittest.TestCase):
+    """the same on x64: hooks over 2 GB through relays, the crash log's 64-bit registers, an x64 version.dll proxy"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        w = cls.tmp
+        (w / "host.cpp").write_text(HOST64, encoding="utf-8")
+        (w / "payload.cpp").write_text(PAYLOAD, encoding="utf-8")
+        hook, crash = ROOT / "runtime" / "hook", ROOT / "runtime" / "crashlog"
+        cl(w, [f"/I{hook}", f"/I{crash}", "host.cpp", str(hook / "rt_hook.cpp"), str(crash / "rt_crashlog.cpp"),
+               "/Fe:host.exe", "/link", "/MACHINE:X64", "version.lib"], crt="/MD", arch="amd64")
+        cl(w, ["/LD", "payload.cpp", "/Fe:payload.dll", "/link", "/MACHINE:X64"], arch="amd64")
+        cpp, dfile, asm = rt_proxy.generate("version.dll", "payload.dll", "host.exe", x64=True)
+        (w / "version_proxy.cpp").write_text(cpp, encoding="utf-8")
+        (w / "version.def").write_text(dfile, encoding="utf-8")
+        (w / "version_stubs.asm").write_text(asm, encoding="utf-8")
+        rt_proxy.build(w, "version", x64=True)
+
+    def test_hooks_crash_log_and_proxy(self):
+        (self.tmp / "payload_loaded.txt").unlink(missing_ok=True)
+        r = subprocess.run([str(self.tmp / "host.exe")], cwd=self.tmp, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        out = r.stdout
+        self.assertIn("far 1", out)  # the targets lie further than 2 GB: the relays are exercised
+        self.assertIn("hook 1 target(4)=50", out)
+        self.assertIn("wrong signature refused 1", out)
+        self.assertIn("detour 1 other(4)=99", out)
+        self.assertIn("import 1 ticks=12345", out)
+        self.assertNotIn("version info 0", out)
+        self.assertTrue((self.tmp / "payload_loaded.txt").exists())
+        log = (self.tmp / "host.exe.crashlog.txt").read_text(encoding="utf-8", errors="replace")
+        self.assertRegex(log, r"EXCEPTION c0000005 at [0-9a-f]{16} \(host\.exe\+\w+\) \(writing 0000000000000010\), "
+                              r"thread \d+ \| rax \w+ .* rsp \w+ .* r15 \w+\n[^\n]*  stack:")
+        self.assertEqual(log.count("EXCEPTION "), 1)  # reading the stack raises nothing of its own
+        self.assertRegex(log, r"exit\(3\) called.*host\.exe\+")
 
 
 if __name__ == "__main__":

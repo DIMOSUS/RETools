@@ -66,6 +66,7 @@ SUITES = [
     Suite("pe64", "pe64_test.py", ("core",)),
     Suite("unpack", "unpack_test.py", ("debugger",), ("windows",)),
     Suite("runtime", "runtime_test.py", ("msvc", "debugger"), ("msvc", "windows")),
+    Suite("rtti", "rtti_test.py", ("msvc",), ("msvc",)),
     Suite("renderdoc", "rd_test.py", ("core",)),
     Suite("link", "link_test.py", ("core",)),
     Suite("abi", "abi_test.py", ("core",)),

@@ -59,18 +59,18 @@ def vcvars_bat():
 # then every proof is stale (object-changed). An update that takes this version away stops the build and the checks
 # with vcvarsall's error, not silently
 TOOLSET, TOOLS_VERSION = "v145", "14.51.36231"
-_ENVS = {}  # vcvarsall.bat -> {"env", "cl"}
+_ENVS = {}  # (vcvarsall.bat, arch) -> {"env", "cl"}
 
 
-def vcvars_env(vcvars):
-    """{"env": the environment vcvarsall x86 sets up, "cl": its cl.exe} - taken once per vcvarsall.bat per process (a
-    call of it costs a second or two)"""
-    key = str(vcvars)
+def vcvars_env(vcvars, arch="x86"):
+    """{"env": the environment vcvarsall <arch> sets up (x86, the default; amd64 for x64 code), "cl": its cl.exe} -
+    taken once per vcvarsall.bat and arch per process (a call of it costs a second or two)"""
+    key = (str(vcvars), arch)
     if key not in _ENVS:
-        r = subprocess.run(f'cmd /s /c "call "{vcvars}" x86 -vcvars_ver={TOOLS_VERSION} >nul && set"', capture_output=True, text=True,
-                           errors="replace")
+        r = subprocess.run(f'cmd /s /c "call "{vcvars}" {arch} -vcvars_ver={TOOLS_VERSION} >nul && set"',
+                           capture_output=True, text=True, errors="replace")
         if r.returncode:
-            raise ToolchainError(f"vcvarsall x86 failed ({r.returncode}): {(r.stderr or r.stdout)[-300:]}")
+            raise ToolchainError(f"vcvarsall {arch} failed ({r.returncode}): {(r.stderr or r.stdout)[-300:]}")
         # Windows names are case-blind: os.environ says PATH, vcvarsall's set says Path - one key each, its value
         # the one vcvarsall set (a plain dict would keep both and the old PATH, without MSVC, would win)
         env = {k.upper(): v for k, v in os.environ.items()}
