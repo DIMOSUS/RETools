@@ -78,14 +78,14 @@ rt note 0x4012a0 hypothesis "по строке 'savegame v%d'"
 |---|---|
 | Чтение | `info decomp dis resolve data xrefs callers callees functions names strings bytes search insn find summary vtable read type deps gaps cases` |
 | Правка | `rename comment sig settype declare field typeimport mkfunc vtbltype merge code dataref callref keepregs fixup apply export` |
-| Соглашения о вызове, косвенные вызовы | `abi icalls callsig` |
+| Соглашения о вызове, косвенные вызовы, таблицы указателей | `abi icalls callsig ptrtables` |
 | Откат, заметки, безопасность | `undo note notes rebuild-check health doctor` |
 | Другая сборка программы | `pair match`, `pair diff`, `pair port`, `pair gaps`, `pair shifts` |
 | Переписать программу | `header asm vsproj compile-check match libmatch wave` |
 | Проверить переписанное | `equiv capture/run/static/...`, `static_check.py`, `equiv_symex.py`, `decomp_diff.py`, `progress mark coverage` |
 | .NET-игры | `net xnb fx` |
 | Ресурсы exe или DLL (строки для перевода, иконки, версия) | `rsrc list/strings/put-strings/extract` |
-| Упакованная программа, свой код внутри запущенной, наблюдение за ней ([runtime.md](docs/runtime.md)) | `unpack run/iat/build`, `proxy`, `watch`, `runtime/` (хуки и журнал падений на C++) |
+| Упакованная программа, байтовые патчи, свой код внутри запущенной, наблюдение за ней ([runtime.md](docs/runtime.md)) | `unpack run/iat/build`, `bytepatch`, `proxy`, `watch`, `runtime/` (хуки и журнал падений на C++) |
 
 ## Переписывание программы: кратчайший путь
 

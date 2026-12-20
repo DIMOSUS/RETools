@@ -86,6 +86,11 @@ Every write is saved at once and journaled (see [projects.md](projects.md#the-jo
 - `rt callref <call> <function>`: a call through a pointer whose only value the code shows (a callback stored once).
 - `rt libmatch <lib|obj>`: functions of the program that are a static library's, found by bytes with relocations masked
   and accepted only where all relocations agree; `--apply` names them (`--create` makes missing functions).
+- `rt ptrtables [--min 2] [-o tables.tsv]`: tables of code pointers found by their shape - runs of function entries in
+  the data sections: the vtables of classes without RTTI (`scripts\msvc_rtti.py` finds those with it), callback and
+  dispatch tables. Each table with its slots and their names; a slot named `FUN_` is a method nobody has read yet.
+- `rt script ghidra_scripts\RtPcodeAt.java <from> <to> [firstpass|normalize|decompile]` (bridge stopped): the p-code
+  of the instructions in a range, as the decompiler simplifies it at that style - why it writes what it writes.
 
 ### Calling conventions the decompiler does not know
 

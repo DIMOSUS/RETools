@@ -41,6 +41,16 @@ Limits: 32-bit programs (WOW64). A packer that checks for a debugger, clears the
 (the `int3` on its entry point) needs another way. A program whose own DLLs check for a debugger may hang or crash
 before its entry point when the rebuilt exe is run under one - outside a debugger it runs.
 
+## Byte patches: `rt bytepatch`
+
+```
+rt bytepatch game.exe game_fixed.exe fixes.tsv [ID ...]
+```
+
+`fixes.tsv`: a header line, then `id`, `address`, `old`, `new` (hex bytes, `old` and `new` of one length) and any notes.
+Each patch checks the old bytes at its address first; one that finds others (the function replaced, another build)
+refuses the whole run and nothing is written. Without IDs every row.
+
 ## Your code inside the program: `runtime/`, `rt proxy`
 
 `runtime\` holds C++ sources for a DLL of yours that runs inside a 32-bit program (build them into it with the

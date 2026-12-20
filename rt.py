@@ -41,6 +41,10 @@
                                        carried over by the pairs, for rt apply after a review
     rt unpack run EXE --oep A --out DIR | iat DIR | build DIR -o OUT.exe   a packed 32-bit program run to its
                                        original entry point, dumped, its imports rebuilt, made an exe again
+    rt ptrtables [--min 2] [--funcs F] [-o F]   runs of function entries in the data sections: vtables without
+                                       RTTI, callback tables, and the methods only they name (rt_bytes.py)
+    rt bytepatch IN OUT TABLE [ID ...]  byte patches (id, address, old, new) onto a copy, each checked against the
+                                       old bytes first; one that does not find them refuses the run
     rt proxy DLL --payload hook.dll [--exe game.exe] --out DIR [--build]   a proxy for a system DLL the program
                                        loads from its folder: exports passed on, your DLL loaded (runtime/: hooks,
                                        a crash log to build into it)
@@ -1594,6 +1598,15 @@ def main(argv=None):
     s.add_argument("--add-import", action="append", help="build: dll!function imported first (a hook DLL); repeatable")
     s.add_argument("--laa", action="store_true", help="build: large address aware (4 GB under 64-bit Windows)")
     s.add_argument("--keep-dir", action="append", help="build: a data directory index kept besides the resources")
+    s = sub.add_parser("ptrtables", help="tables of code pointers in the binary by their shape: vtables without RTTI, "
+                       "callback tables, their unnamed methods (rt_bytes.py)")
+    s.add_argument("--min", type=int, default=2, help="the shortest run of function entries taken (default 2)")
+    s.add_argument("--funcs", help="the function list from a file instead of the bridge")
+    s.add_argument("-o", "--out", help="the TSV (default stdout)")
+    s = sub.add_parser("bytepatch", help="byte patches (id, address, old, new) onto a copy of an exe, each checked "
+                       "against the old bytes first (rt_bytes.py)")
+    s.add_argument("input"); s.add_argument("output"); s.add_argument("table")
+    s.add_argument("ids", nargs="*", help="only these patches (default every row)")
     s = sub.add_parser("proxy", help="a proxy DLL for a system DLL a 32-bit program loads from its folder: exports "
                        "passed on, your DLL loaded into it (rt_proxy.py; runtime/ has the hook and crash-log sources)")
     s.add_argument("dll", help="the system DLL to stand in for (version.dll, winmm.dll, dinput8.dll, ...)")
@@ -1841,6 +1854,9 @@ def run(a):
                   f"{cfg['program']}  [{cfg['ghidra_dir']}]")
         return 0
 
+    if c == "bytepatch":  # files only
+        import rt_bytes
+        return rt_bytes.bytepatch_cli(a, sys.modules[__name__])
     if c == "proxy":  # files only
         import rt_proxy
         return rt_proxy.proxy_cli(a, sys.modules[__name__])
@@ -1869,6 +1885,9 @@ def run(a):
     if c == "wave":  # its commands start the bridge when they need it
         from retools.wave import cli
         return cli.main(cfg, a.rest, sys.modules[__name__])
+    if c == "ptrtables":  # the bridge only for the function list when no file gives it
+        import rt_bytes
+        return rt_bytes.ptrtables_cli(cfg, a, sys.modules[__name__])
     if c == "pair":  # starts the bridges only for the function lists not given as files
         import rt_pair
         return rt_pair.pair_cli(cfg, a, sys.modules[__name__])

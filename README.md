@@ -76,14 +76,14 @@ import: `rt new demo2 C:\Demo\game.exe`, then `rt -p demo2 apply projects\demo\g
 |---|---|
 | Read | `info decomp dis resolve data xrefs callers callees functions names strings bytes search insn find summary vtable read type deps gaps cases` |
 | Edit | `rename comment sig settype declare field typeimport mkfunc vtbltype merge code dataref callref keepregs fixup apply export` |
-| Calling conventions, indirect calls | `abi icalls callsig` |
+| Calling conventions, indirect calls, pointer tables | `abi icalls callsig ptrtables` |
 | Undo, notes, safety | `undo note notes rebuild-check health doctor` |
 | Another build of the program | `pair match`, `pair diff`, `pair port`, `pair gaps`, `pair shifts` |
 | Rewrite a program | `header asm vsproj compile-check match libmatch wave` |
 | Verify a rewrite | `equiv capture/run/static/...`, `static_check.py`, `equiv_symex.py`, `decomp_diff.py`, `progress mark coverage` |
 | .NET games | `net xnb fx` |
 | Resources of an exe or DLL (strings for translation, icons, version) | `rsrc list/strings/put-strings/extract` |
-| A packed program, code of yours inside a running one, watching it ([runtime.md](docs/runtime.md)) | `unpack run/iat/build`, `proxy`, `watch`, `runtime/` (C++ hooks, crash log) |
+| A packed program, byte patches, code of yours inside a running one, watching it ([runtime.md](docs/runtime.md)) | `unpack run/iat/build`, `bytepatch`, `proxy`, `watch`, `runtime/` (C++ hooks, crash log) |
 
 ## Rewriting a program: the shortest path
 
