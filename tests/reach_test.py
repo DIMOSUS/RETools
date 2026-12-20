@@ -121,9 +121,27 @@ class Reach(unittest.TestCase):
             self.assertEqual(status, {"Start": "live", "Foo": "live", "Bar": "live", "Baz": "replaced", "Qux": "dead",
                                       "Dead": "dead", "Cb": "live"})
             self.assertIn("C++ _Foo_00401010", rows[0x401010][1])
+            # a second list of objects (another configuration's prefix): its objects' references are roots too
+            obj = sol / "build" / "Release" / "obj"
+            (obj / "more.obj").write_bytes(coff_with_undefined("_Qux_00401040"))
+            (obj / "zz_cpp_objs.txt").write_text(str(obj / "more.obj") + "\n", encoding="utf-8")
+            p2 = rt_reach.Program(exe, sol)
+            self.assertEqual(sorted(a for a, _, _ in p2.cpp), [0x401010, 0x401040])
             chain = w.chain(0x401060)
             self.assertEqual([at for at, _ in chain], [0x401060, DATA, 0x401010])
             self.assertEqual(chain[-1][1][0], "cpp")
+
+
+class ExportParse(unittest.TestCase):
+    def test_a_dup_with_a_fill_counts_its_bytes(self):
+        import rt_reach
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "part_000.inc").write_text(
+                "S1_data SEGMENT PARA READ WRITE ALIAS(\".data\") 'DATA'\nL00402000 LABEL BYTE\n  db 16 dup (0CCh)  ; layout\n"
+                "  dd L00401050\n  db 2 dup (?)\n  dd L00401060\nS1_data ENDS\n", encoding="utf-8")
+            labels, refs, _ = rt_reach.parse_export(d, 0x400000)
+            self.assertEqual(refs, {0x402010: 0x401050, 0x402016: 0x401060})
 
 
 if __name__ == "__main__":

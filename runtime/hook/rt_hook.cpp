@@ -40,9 +40,15 @@ struct Pool {
 static Pool g_pools[64];
 static int g_npools;
 
+// a rel32 at b reaches a: on x86 always (the 32-bit address space wraps), on x64 within +-2 GB
 static bool Near(addr_t a, addr_t b) {
+#ifdef _WIN64
   const int64_t d = static_cast<int64_t>(a) - static_cast<int64_t>(b);
   return d > -0x7FFF0000LL && d < 0x7FFF0000LL;
+#else
+  (void)a, (void)b;
+  return true;
+#endif
 }
 
 static uint8_t* AllocNear(addr_t at) {
@@ -74,7 +80,8 @@ static uint8_t* AllocNear(addr_t at) {
 static uint8_t* Slot(addr_t at) {
   for (int i = 0; i < g_npools; i++) {
     Pool& p = g_pools[i];
-    if (p.used + kSlot <= kPool && Near(reinterpret_cast<addr_t>(p.base), at)) {
+    const addr_t next = reinterpret_cast<addr_t>(p.base) + p.used;  // the slot itself, both its ends, within reach
+    if (p.used + kSlot <= kPool && Near(next, at) && Near(next + kSlot, at)) {
       uint8_t* s = p.base + p.used;
       p.used += kSlot;
       return s;

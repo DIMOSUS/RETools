@@ -24,6 +24,7 @@ HOST = r"""
 #include <windows.h>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include "rt_hook.hpp"
 #include "rt_crashlog.hpp"
 
@@ -48,6 +49,15 @@ int main(int argc, char** argv) {
   bool hooked = rthook::Hook((rthook::addr_t)&Target, {0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08}, &Ours, g_orig);
   printf("hook %d target(4)=%d\n", hooked, Target(4));
   printf("wrong signature refused %d\n", rthook::Match((rthook::addr_t)&Other, {0x90, 0x90, 0x90}) ? 0 : 1);
+  {  // x86: a target over 2 GB away is reached by the rel32 itself (no relay: FF 25 would mean jmp [absolute])
+    auto* buf = static_cast<unsigned char*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE,
+                                                         PAGE_EXECUTE_READWRITE));
+    const rthook::addr_t far_to = (rthook::addr_t)buf + 0x90000000u;
+    rthook::Jmp((rthook::addr_t)buf, (const void*)far_to);
+    int rel;
+    memcpy(&rel, buf + 1, 4);
+    printf("far jump direct %d\n", buf[0] == 0xE9 && (rthook::addr_t)(buf + 5 + rel) == far_to);
+  }
   printf("detour %d other(4)=%d\n", rthook::Detour((rthook::addr_t)&Other, &Replacement), Other(4));
   decltype(&FakeTicks) real = nullptr;
   printf("import %d ticks=%lu\n", rthook::HookImport("kernel32.dll", "GetTickCount", &FakeTicks, real),
@@ -174,6 +184,7 @@ class Runtime(unittest.TestCase):
         out = r.stdout
         self.assertIn("hook 1 target(4)=50", out)  # (4 + 1) * 10: ours around the original
         self.assertIn("wrong signature refused 1", out)
+        self.assertIn("far jump direct 1", out)
         self.assertIn("detour 1 other(4)=99", out)
         self.assertIn("import 1 ticks=12345", out)
         self.assertNotIn("version info 0", out)  # the system's answer, through the proxy
@@ -183,6 +194,16 @@ class Runtime(unittest.TestCase):
         self.assertEqual(log.count("EXCEPTION "), 1)
         self.assertIn("exit(3) called", log)
         self.assertRegex(log, r"exit\(3\) called.*host\.exe\+")  # who called it
+
+    def test_proxy_names_outside_ascii(self):
+        w = self.tmp / "utf"
+        w.mkdir(exist_ok=True)
+        cpp, dfile, _ = rt_proxy.generate("version.dll", "мод.dll", "игра.exe")
+        (w / "version_proxy.cpp").write_text(cpp, encoding="utf-8")
+        (w / "version.def").write_text(dfile, encoding="utf-8")
+        dll = rt_proxy.build(w, "version").read_bytes()
+        self.assertIn("мод.dll".encode("utf-16-le"), dll)  # as written, not mojibake
+        self.assertIn("игра.exe".encode("utf-16-le"), dll)
 
     def test_payload_only_into_the_program_named(self):
         (self.tmp / "other.exe").write_bytes((self.tmp / "host.exe").read_bytes())

@@ -213,7 +213,9 @@ into data a live data object whose references are followed in turn (vtables, swi
 replaced entry stops it. Per function of `gen/functions.tsv`: **replaced**, **live** (with how it is reached first) or
 **dead** - nothing live reaches it any more: no need to rewrite it. `--why ADDR` prints the chain from a root. Code
 reached only through an address computed at run time or a pointer the database has no reference for counts as dead:
-give it with `--root ADDR`. Needs capstone; the build's objects (`build/<config>/obj`) must be there.
+give it with `--root ADDR`. The walk goes on after every call: code right after a call to a function that does not
+return (`exit`, a throw helper) counts as live - an error on the safe side, a dead function counted live. Needs
+capstone; the build's objects (`build/<config>/obj`) must be there.
 
 ## Matching decompilation: `rt match <addr> <file.cpp>`
 

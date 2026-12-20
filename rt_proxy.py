@@ -176,8 +176,9 @@ def build(out, stem, x64=False, log=print):
         if r.returncode:
             raise ProxyError(f"ml64 failed:\n{(r.stdout + r.stderr)[-2000:]}")
         objs.append(f"{stem}_stubs.obj")
-    cmd = [tc["cl"], "/nologo", "/LD", "/O1", "/MT", "/EHsc", f"{stem}_proxy.cpp", *objs, "/link", f"/DEF:{stem}.def",
-           f"/OUT:{stem}.dll", "/MACHINE:X64" if x64 else "/MACHINE:X86"]
+    # /utf-8: the .cpp is UTF-8 - a payload's or a program's name outside ASCII stays as it is in its L"..." literal
+    cmd = [tc["cl"], "/nologo", "/utf-8", "/LD", "/O1", "/MT", "/EHsc", f"{stem}_proxy.cpp", *objs, "/link",
+           f"/DEF:{stem}.def", f"/OUT:{stem}.dll", "/MACHINE:X64" if x64 else "/MACHINE:X86"]
     r = subprocess.run(cmd, cwd=out, env=tc["env"], capture_output=True, text=True, errors="replace")
     if r.returncode:
         raise ProxyError(f"the build failed:\n{(r.stdout + r.stderr)[-2000:]}")

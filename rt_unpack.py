@@ -113,9 +113,12 @@ class OepRunner:
         if eip is None and struct.unpack_from("<I", ctx, DR0)[0] == self.oep \
                 and struct.unpack_from("<I", ctx, DR7)[0] & 1:
             return True
-        struct.pack_into("<I", ctx, DR0, self.oep)
-        dr7 = struct.unpack_from("<I", ctx, DR7)[0] & ~0x000F0003  # L0/G0 and RW0/LEN0 of DR0 only
-        struct.pack_into("<I", ctx, DR7, dr7 | 1)
+        if self.wait is None or self.read(self.oep, len(self.wait)) == self.wait:  # --wait-bytes: not before them
+            struct.pack_into("<I", ctx, DR0, self.oep)
+            dr7 = struct.unpack_from("<I", ctx, DR7)[0] & ~0x000F0003  # L0/G0 and RW0/LEN0 of DR0 only
+            struct.pack_into("<I", ctx, DR7, dr7 | 1)
+        elif eip is None:
+            return False
         if eip is not None:
             struct.pack_into("<I", ctx, REGS["eip"], eip)
         return bool(self.k.Wow64SetThreadContext(th, ctx))
@@ -207,23 +210,7 @@ class OepRunner:
 
     def launch(self, cmdline, cwd=None):
         d, k = self.d, self.k
-        si = d.STARTUPINFO()
-        si.cb = ctypes.sizeof(si)
-        pi = d.PROCESS_INFORMATION()
-        # an old game's manifest (or Windows' installer detection) may ask for elevation: run it as the caller
-        # instead (error 740 otherwise) - the child inherits this variable
-        old = os.environ.get("__COMPAT_LAYER")
-        os.environ["__COMPAT_LAYER"] = "RunAsInvoker"
-        try:
-            ok = k.CreateProcessW(None, ctypes.create_unicode_buffer(cmdline), None, None, False,
-                                  d.DEBUG_ONLY_THIS_PROCESS, None, cwd, ctypes.byref(si), ctypes.byref(pi))
-        finally:
-            if old is None:
-                os.environ.pop("__COMPAT_LAYER", None)
-            else:
-                os.environ["__COMPAT_LAYER"] = old
-        if not ok:
-            raise d.err("CreateProcess")
+        pi = d.create_debugged(cmdline, cwd)  # as the caller, should the game's manifest ask for elevation
         k.CloseHandle(pi.hThread)
         own = pi.hProcess
         self.pid = pi.dwProcessId
@@ -233,6 +220,8 @@ class OepRunner:
         try:
             while True:
                 if time.time() - t0 > self.seconds:
+                    if self.result is not None:  # dumped; the process only has not reported its end yet
+                        break
                     raise UnpackError(f"the OEP 0x{self.oep:08x} not reached in {self.seconds:.0f} s; "
                                       + self.situation())
                 if not k.WaitForDebugEvent(ev, 500):
@@ -412,7 +401,7 @@ def find_iat(img, base, known):
                 k += 1
             cnt = sum(1 for j in range(s, e + 1) if vals[j])
             if best is None or cnt > best[2]:
-                best = (s, e + 2, cnt)  # through the group's terminating zero
+                best = (s, min(e + 2, n), cnt)  # through the group's terminating zero (the image's end at most)
         k += 1
     if best is None:
         raise UnpackError("no pointer into the loaded DLLs' exports in the image: is this the dump at the OEP?")
@@ -422,8 +411,11 @@ def find_iat(img, base, known):
 def name_slots(img, base, start, end, known):
     """the IAT's groups: [{"dll", "start", "entries": [{"slot", "value", "name", "ordinal"}]}]; a slot no export of
     its group's DLL explains has name and ordinal None (and its candidates)"""
+    if not (base <= start < end <= base + len(img)):
+        raise UnpackError(f"the IAT range 0x{start:08x}-0x{end:08x} is not inside the image "
+                          f"0x{base:08x}-0x{base + len(img):08x}")
     groups, cur = [], None
-    for va in range(start, end, 4):
+    for va in range(start, end - 3, 4):
         v = struct.unpack_from("<I", img, va - base)[0]
         if v == 0:
             if cur:
@@ -501,7 +493,7 @@ def unpack_cli(a, rt):
                 raise UnpackError("rt unpack build DIR -o OUT.exe")
             slots = dict(s.split("=", 1) for s in a.slot or [])
             build(a.target, a.out, slots, a.add_import or [], a.laa, [int(x) for x in a.keep_dir or []])
-    except (UnpackError, OSError, ValueError, KeyError) as e:
+    except (UnpackError, OSError, ValueError, KeyError, struct.error) as e:
         raise rt.RtError(f"unpack: {e}") from e
     return 0
 

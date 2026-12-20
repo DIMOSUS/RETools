@@ -70,6 +70,13 @@ class Exports(unittest.TestCase):
         self.assertEqual(names, [("EnterCriticalSection", None), ("Sleep", None), (None, []), ("Sleep", None)])
         img2 = struct.pack("<8I", 0, 0x30000900, 0x10000100, 0x01230000, 0x10000100, 0, 0, 0)
         self.assertEqual(rt_unpack.find_iat(img2, 0x400000, known), (0x400004, 0x400018))
+        # a table that runs to the image's very end: the range stays inside it, the slots are named
+        img3 = struct.pack("<3I", 0, 0x30000900, 0x10000100)
+        start, end = rt_unpack.find_iat(img3, 0x400000, known)
+        self.assertLessEqual(end, 0x400000 + len(img3))
+        self.assertEqual(len(rt_unpack.name_slots(img3, 0x400000, start, end, known)[0]["entries"]), 2)
+        with self.assertRaises(rt_unpack.UnpackError):  # a --range outside the dump: a message, not struct.error
+            rt_unpack.name_slots(img3, 0x400000, 0x400000, 0x400100, known)
 
 
 @unittest.skipUnless(LIVE, "Windows, a 64-bit Python (the debugger takes WOW64 targets)")
@@ -96,6 +103,19 @@ class Live(unittest.TestCase):
         self.assertEqual(lay.entry_rva, OEP - BASE)
         self.assertEqual([(dll.lower(), n) for _, dll, n in imps], [("kernel32.dll", "ExitProcess")])
         self.assertEqual(subprocess.run([str(new)]).returncode, EXIT_CODE)  # loaded, imports bound, run from the OEP
+
+    def test_wait_bytes(self):
+        """--wait-bytes holds the breakpoint until the bytes are at the OEP: this stub writes them and jumps with no
+        debug event between - so the program runs on to its end (the documented limit), and it does not stop early
+        on the stub's entry either; without the option the same program is caught"""
+        exe = self.tmp / "packed.exe"
+        exe.write_bytes(packed_exe())
+        payload = b"\x6a" + bytes([EXIT_CODE])
+        with self.assertRaisesRegex(rt_unpack.UnpackError, "ended before the OEP.*exit code 0x00000007"):
+            rt_unpack.OepRunner(OEP, self.tmp / "w", 20, wait_bytes=payload, log=lambda s: None) \
+                .launch(f'"{exe}"', str(self.tmp))
+        state = rt_unpack.OepRunner(OEP, self.tmp / "n", 20, log=lambda s: None).launch(f'"{exe}"', str(self.tmp))
+        self.assertEqual(state["registers"]["eip"], f"0x{OEP:08x}")
 
     def test_a_program_that_ends_first(self):
         exe = self.tmp / "packed.exe"

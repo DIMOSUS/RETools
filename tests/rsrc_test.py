@@ -136,6 +136,54 @@ class Reading(unittest.TestCase):
             self.assertIn('140 ICON "icon_140_0419.ico"', rc)
             self.assertIn('    15, "line one\\x0aline two"', rc)
 
+    def test_a_broken_version_block_ends(self):
+        import threading
+        zero_child = bytearray(version_block({}, (0x0419, 1200)) + b"\0" * 12)
+        struct.pack_into("<H", zero_child, 0, len(zero_child))  # the root covers the zeros: a child of length 0
+        cases = {"a key without its NUL": b"\x10\x00\x00\x00\x00\x00" + "AB".encode("utf-16-le"),
+                 "a child of length 0": bytes(zero_child)}
+        for what, body in cases.items():
+            with self.subTest(what):
+                got = []
+
+                def run():
+                    try:
+                        got.append(rsrc.version_tree(body))
+                    except rsrc.ResourceError as e:
+                        got.append(e)
+                t = threading.Thread(target=run, daemon=True)
+                t.start()
+                t.join(5)
+                self.assertFalse(t.is_alive(), f"{what}: version_tree did not end")
+
+    def test_extract_keeps_names_inside_and_apart(self):
+        res = [rsrc.Resource("..\\..\\ESCAPED", 1, 0x0409, 0, b"x"), rsrc.Resource("a:b*c", 1, 0x0409, 0, b"y"),
+               rsrc.Resource(rsrc.RT_MANIFEST, 1, 0x0409, 0, b"<en/>"),
+               rsrc.Resource(rsrc.RT_MANIFEST, 1, 0x0419, 0, b"<ru/>"),
+               rsrc.Resource(rsrc.RT_VERSION, 1, 0x0409, 0, b"\x10\x00\x00\x00\x00\x00AB")]
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "a" / "b"
+            warned = []
+            files = rt_rsrc.extract(res, out, warn=warned.append)
+            on_disk = {p.relative_to(Path(td)).as_posix() for p in Path(td).rglob("*") if p.is_file()}
+            self.assertTrue(all(f.startswith("a/b/") for f in on_disk), on_disk)  # nothing outside --out
+            self.assertEqual({(out / f).read_bytes() for f in files if f.startswith("manifest_")}, {b"<en/>", b"<ru/>"})
+            self.assertTrue(any("version block" in w for w in warned))  # broken: written as it is, not fatal
+
+    def test_icon_groups_the_rc_cannot_name(self):
+        icon = rsrc.Resource(rsrc.RT_ICON, 7, 0x0419, 0, ICON_IMAGE)
+        for name in ("ИКОНКА", "APP.ICO", "101", "L." * 150):
+            with self.subTest(name=name[:12]), tempfile.TemporaryDirectory() as td:
+                warned = []
+                group = rsrc.Resource(rsrc.RT_GROUP_ICON, name, 0x0419, 0, GROUP)
+                files = rt_rsrc.extract([icon, group], Path(td), warn=warned.append)
+                self.assertIn("resources.rc", files)  # the .rc is written (ASCII), the icon is there
+                self.assertTrue(any(f.endswith(".ico") for f in files))
+                self.assertTrue(any("left out of the .rc" in w for w in warned))
+        with tempfile.TemporaryDirectory() as td:
+            rt_rsrc.extract([icon, rsrc.Resource(rsrc.RT_GROUP_ICON, "MAIN_ICON", 0x0419, 0, GROUP)], Path(td))
+            self.assertIn('MAIN_ICON ICON "icon_MAIN_ICON_0419.ico"', (Path(td) / "resources.rc").read_text("ascii"))
+
     def test_code_pages(self):
         self.assertEqual([rsrc.ansi_codepage(x) for x in (0x0419, 0x0409, 0x0415, 0x0411, 0x0404, 0x0804)],
                          [1251, 1252, 1250, 932, 950, 936])

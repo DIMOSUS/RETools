@@ -82,6 +82,29 @@ def err(what):
     return OSError(f"{what}: Windows error {ctypes.get_last_error()}")
 
 
+def create_debugged(cmdline, cwd=None):
+    """PROCESS_INFORMATION of a program started under this process as its debugger (DEBUG_ONLY_THIS_PROCESS). An old
+    game's manifest (or Windows' installer detection) may ask for elevation - error 740: it runs as the caller instead
+    (RunAsInvoker added to a __COMPAT_LAYER of the caller's own, which the child inherits; the caller's layers kept)"""
+    si = STARTUPINFO()
+    si.cb = ctypes.sizeof(si)
+    pi = PROCESS_INFORMATION()
+    old = os.environ.get("__COMPAT_LAYER")
+    layers = (old or "").split()
+    os.environ["__COMPAT_LAYER"] = " ".join(layers + ([] if "RunAsInvoker" in layers else ["RunAsInvoker"]))
+    try:
+        ok = k32.CreateProcessW(None, ctypes.create_unicode_buffer(cmdline), None, None, False, DEBUG_ONLY_THIS_PROCESS,
+                                None, cwd, ctypes.byref(si), ctypes.byref(pi))
+    finally:
+        if old is None:
+            os.environ.pop("__COMPAT_LAYER", None)
+        else:
+            os.environ["__COMPAT_LAYER"] = old
+    if not ok:
+        raise err("CreateProcess")
+    return pi
+
+
 def path_of(h):
     buf = ctypes.create_unicode_buffer(1024)
     n = k32.GetFinalPathNameByHandleW(h, buf, 1024, 0)

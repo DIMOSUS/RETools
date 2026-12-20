@@ -170,25 +170,34 @@ def build_ico(group, icons):
 # ---------------------------------------------------------------- the version block
 def version_tree(body):
     """VS_VERSIONINFO as (key, type, value bytes, children): each block a length / value length / type header,
-    a UTF-16 key, 4-byte alignment"""
-    def node(o):
+    a UTF-16 key, 4-byte alignment. A block that claims more than its parent holds, a key without its NUL, a block
+    of length 0 inside its parent (zero padding): ResourceError or the end of the children - never a loop without end"""
+    def node(o, limit, depth):
+        if depth > 8 or o + 6 > limit:
+            raise ResourceError(f"a version block at {o} past its parent's end")
         length, vlen, typ = struct.unpack_from("<HHH", body, o)
-        end = o + length
+        if length < 6:
+            raise ResourceError(f"a version block of length {length} at {o}")
+        end = min(o + length, limit)
         k = o + 6
-        while body[k:k + 2] != b"\0\0":
+        while k + 2 <= end and body[k:k + 2] != b"\0\0":
             k += 2
-        key = body[o + 6:k].decode("utf-16-le")
+        if k + 2 > end:
+            raise ResourceError(f"a version block's key at {o} without its NUL")
+        key = body[o + 6:k].decode("utf-16-le", "replace")
         k = (k + 2 + 3) & ~3
         size = vlen * 2 if typ else vlen
-        value = body[k:k + size]
+        value = body[k:min(k + size, end)]
         k = (k + size + 3) & ~3
         kids = []
-        while k < end:
-            child, k2 = node(k)
+        while k + 6 <= end:
+            if struct.unpack_from("<H", body, k)[0] == 0:
+                break  # zero padding up to the parent's end: no more children
+            child, k2 = node(k, end, depth + 1)
             kids.append(child)
             k = (k2 + 3) & ~3
         return (key, typ, value, kids), end
-    return node(0)[0]
+    return node(0, len(body), 0)[0]
 
 
 def version_info(body):

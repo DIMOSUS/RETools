@@ -34,7 +34,8 @@ class Watcher:
         self.log = open(log_path, "a", encoding="utf-8") if log_path else None
         self.proc = self.pid = None
         self.modules = {}  # base -> (name, size)
-        self.system_bps = 0
+        self.system_bps = set()
+        self.wow64 = self.launched = False
         self.counts = {}
         self.exit_code = None
 
@@ -82,6 +83,9 @@ class Watcher:
                 if code == d.CREATE_PROCESS_DEBUG_EVENT:
                     hfile, hproc, _, base = struct.unpack_from("<QQQQ", ev, 16)
                     self.proc = hproc
+                    w = ctypes.c_int()
+                    k.IsWow64Process(hproc, ctypes.byref(w))
+                    self.wow64 = bool(w.value)
                     name = Path(d.path_of(hfile)).name or "the program"
                     if hfile:
                         k.CloseHandle(hfile)
@@ -113,9 +117,12 @@ class Watcher:
                     nparams = struct.unpack_from("<I", ev, 40)[0]
                     info = struct.unpack_from("<2Q", ev, 48) if nparams >= 2 else (0, 0)
                     first = struct.unpack_from("<I", ev, 168)[0] != 0
-                    if exc in (d.EXCEPTION_BREAKPOINT, d.STATUS_WX86_BREAKPOINT) and self.system_bps < 2 \
-                            and first and not self.counts:
-                        self.system_bps += 1  # the loader's (and WOW64's) or the attach's own
+                    # the system's own breakpoints, once each: the loader's (or the attach's), and WOW64's for a
+                    # 32-bit program started here; every other int3 is the program's - to its handlers
+                    system = first and exc not in self.system_bps and (
+                        exc == d.EXCEPTION_BREAKPOINT or (exc == d.STATUS_WX86_BREAKPOINT and self.wow64 and self.launched))
+                    if system:
+                        self.system_bps.add(exc)
                     else:
                         status = d.DBG_EXCEPTION_NOT_HANDLED
                         self.counts[exc] = self.counts.get(exc, 0) + 1
@@ -149,12 +156,8 @@ class Watcher:
 
     def launch(self, cmdline, cwd=None):
         d, k = self.d, self.k
-        si = d.STARTUPINFO()
-        si.cb = ctypes.sizeof(si)
-        pi = d.PROCESS_INFORMATION()
-        if not k.CreateProcessW(None, ctypes.create_unicode_buffer(cmdline), None, None, False,
-                                d.DEBUG_ONLY_THIS_PROCESS, None, cwd, ctypes.byref(si), ctypes.byref(pi)):
-            raise d.err("CreateProcess")
+        pi = d.create_debugged(cmdline, cwd)  # as the caller, should the game's manifest ask for elevation
+        self.launched = True
         k.CloseHandle(pi.hThread)
         k.CloseHandle(pi.hProcess)
         self.pid = pi.dwProcessId

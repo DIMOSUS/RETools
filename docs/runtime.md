@@ -39,7 +39,12 @@ dump was made on.
 
 Limits: 32-bit programs (WOW64). A packer that checks for a debugger, clears the debug registers or checksums its stub
 (the `int3` on its entry point) needs another way. A program whose own DLLs check for a debugger may hang or crash
-before its entry point when the rebuilt exe is run under one - outside a debugger it runs.
+before its entry point when the rebuilt exe is run under one - outside a debugger it runs. `--wait-bytes` is checked
+at the debug events (a DLL loaded, a thread, an exception): a stub that writes the OEP's code and jumps there with no
+event in between is not caught that way - use it only for a stub that runs code at the OEP before the real code is
+there; without it the breakpoint is set on the stub's entry already. The
+import table's DLLs are told apart by the zero after each group: a packer that leaves no zero between two DLLs makes
+one group of them, named after the DLL most of its slots belong to - read `iat.json` before `build`.
 
 ## Byte patches: `rt bytepatch`
 
@@ -79,7 +84,8 @@ rt proxy winmm.dll --payload mymod.dll --exe game.exe --out C:\work\proxy --buil
 `--x64` for a 64-bit program: the exports of System32's DLL, the stubs in `<name>_stubs.asm` (MSVC has no inline
 assembly on x64) assembled with ml64, an amd64 build.
 
-A KnownDLL (kernel32, user32, ...) is refused: Windows loads those from the system folder whatever lies next to the
+An export of the system DLL that is data, not code, gets a jump stub like the rest (none of the usual proxy DLLs has
+one). A KnownDLL (kernel32, user32, ...) is refused: Windows loads those from the system folder whatever lies next to the
 program. Or, for an exe you rebuild anyway, `rt unpack build --add-import mymod.dll!Init`.
 
 ## Watching from outside: `rt watch`

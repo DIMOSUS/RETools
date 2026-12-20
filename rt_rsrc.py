@@ -19,6 +19,8 @@ Reading: retools/formats/rsrc.py (standard library). Writing: Windows' resource 
 (retools/platform/winres.py) on a copy; a file with data past its sections (an overlay) is refused without --force,
 as the updater drops it."""
 import collections
+import re
+import struct
 import sys
 from pathlib import Path
 
@@ -100,16 +102,49 @@ def plan_strings(res, rows, default_lang=None):
 
 
 def name_part(x):
-    return str(x) if isinstance(x, int) else "".join(c if c.isalnum() or c in "-_" else "_" for c in x)
+    """a resource's type or name as a piece of a file name: anything but letters, digits, - and _ replaced; a long
+    one cut, with a digest of the whole so two long names stay apart"""
+    if isinstance(x, int):
+        return str(x)
+    s = "".join(c if c.isalnum() or c in "-_" else "_" for c in x)
+    if len(s) > 80:
+        import hashlib
+        s = s[:64] + "_" + hashlib.sha1(x.encode("utf-8", "replace")).hexdigest()[:12]
+    return s
 
 
-def extract(res, out, codepage=None):
-    """the files of rt rsrc extract into the folder out; returns their names"""
+def extract(res, out, codepage=None, warn=lambda s: print(s, file=sys.stderr)):
+    """the files of rt rsrc extract into the folder out; returns their names. Every file name is made of the
+    resource's type, name and language with anything but letters, digits, - and _ replaced (a name from the file
+    never leaves out); a broken icon group or version block is written as it is (.bin) with a warning"""
     out.mkdir(parents=True, exist_ok=True)
-    written = []
-    icons = {r.name: r.data for r in res if r.type == rsrc.RT_ICON}
-    versions = [r for r in res if r.type == rsrc.RT_VERSION]
-    infos = [rsrc.version_info(v.data) for v in versions]
+    written, taken = [], set()
+
+    def put(f, data):
+        stem, ext = f.rsplit(".", 1)
+        k = 2
+        while f.lower() in taken:  # two resources whose names clean up alike
+            f = f"{stem}_{k}.{ext}"
+            k += 1
+        taken.add(f.lower())
+        (out / f).write_bytes(data)
+        written.append(f)
+        return f
+
+    def raw(r):
+        return f"{name_part(r.type_name)}_{name_part(r.name)}_{r.lang:04x}.bin"
+    icons = {}  # language -> {icon id: image}; a group takes its own language's images, else any
+    for r in res:
+        if r.type == rsrc.RT_ICON:
+            icons.setdefault(r.lang, {})[r.name] = r.data
+            icons.setdefault(None, {}).setdefault(r.name, r.data)
+    versions, infos = [], []
+    for v in (r for r in res if r.type == rsrc.RT_VERSION):
+        try:
+            infos.append(rsrc.version_info(v.data))
+            versions.append(v)
+        except (rsrc.ResourceError, struct.error, UnicodeDecodeError) as e:
+            warn(f"version block {v.name}/{v.lang:04x} broken ({e}): written as it is, {put(raw(v), v.data)}")
     if codepage is None:  # a translation's code page when it is an ANSI one (1200 is UTF-16), else the language's
         ansi = [cp for i in infos for _, cp in i["translations"] if cp not in (0, 1200, 1201)]
         langs = collections.Counter(r.lang for r in res if r.lang)
@@ -117,21 +152,25 @@ def extract(res, out, codepage=None):
     rc = ["// resources of the original, taken out by rt rsrc extract", "#include <winres.h>",
           f"#pragma code_page({codepage})", ""]
     for r in res:
-        stem = f"{r.type_name}_{name_part(r.name)}_{r.lang:04x}"
         if r.type == rsrc.RT_GROUP_ICON:
-            f = f"icon_{name_part(r.name)}_{r.lang:04x}.ico"
-            (out / f).write_bytes(rsrc.build_ico(r.data, icons))
-            rc += [f"LANGUAGE {r.lang & 0x3FF:#x}, {r.lang >> 10:#x}",
-                   f'{r.name if isinstance(r.name, int) else r.name} ICON "{f}"', ""]
+            try:
+                ico = rsrc.build_ico(r.data, {**icons.get(None, {}), **icons.get(r.lang, {})})
+            except (rsrc.ResourceError, struct.error) as e:
+                warn(f"icon group {r.name}/{r.lang:04x} broken ({e}): written as it is, {put(raw(r), r.data)}")
+                continue
+            f = put(f"icon_{name_part(r.name)}_{r.lang:04x}.ico", ico)
+            # in the .rc a number, or a name rc.exe reads as one (ASCII letters, digits, _; not digits alone, which
+            # it would take for a number); another name stays out of it, with a warning - the .ico is there
+            if isinstance(r.name, int) or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", r.name):
+                rc += [f"LANGUAGE {r.lang & 0x3FF:#x}, {r.lang >> 10:#x}", f'{r.name} ICON "{f}"', ""]
+            else:
+                warn(f"icon group {r.name!r}: not a name resources.rc can hold - {f} written, left out of the .rc")
         elif r.type == rsrc.RT_MANIFEST:
-            f = f"manifest_{name_part(r.name)}.xml"
-            (out / f).write_bytes(r.data)
+            put(f"manifest_{name_part(r.name)}_{r.lang:04x}.xml", r.data)
         elif r.type in (rsrc.RT_ICON, rsrc.RT_STRING, rsrc.RT_VERSION):
             continue  # in the .ico files, strings.tsv and the .rc
         else:
-            f = f"{stem}.bin"
-            (out / f).write_bytes(r.data)
-        written.append(f)
+            put(raw(r), r.data)
     for v, info in zip(versions, infos):
         rc += [f"LANGUAGE {v.lang & 0x3FF:#x}, {v.lang >> 10:#x}", rsrc.version_rc(info, codepage)]
     table = rsrc.strings(res)

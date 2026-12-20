@@ -20,11 +20,17 @@ import re
 from collections import Counter
 from pathlib import Path
 
-AUTO = re.compile(r"\b(?:[a-z]{1,4}Var\d+|local_[0-9a-f]+|param_\d+|in_[A-Za-z0-9_]+|unaff_[A-Za-z0-9_]+|"
-                  r"extraout_[A-Za-z0-9_]+|a[a-z]?Stack_[0-9a-f]+|[a-z]{1,3}Stack_[0-9a-f]+|"
-                  r"local_res[0-9a-f]+|[a-z]Var\d+_\d+)\b")
+# Ghidra's own names: iVar1, pCVar3, uVar1_2 (a piece), local_14, local_res8, param_2, uStack_8, auStack_14,
+# in_EAX / in_FS_OFFSET / in_stack_0000000c, unaff_ESI, extraout_ECX
+AUTO_NAME = (r"(?:[a-z]{1,4}[A-Z]?Var\d+(?:_\d+)?|local_res[0-9a-f]+|local_[0-9a-f]+|param_\d+|[a-z]{1,4}Stack_[0-9a-f]+|"
+             r"in_(?:[A-Z][A-Z0-9_]*|stack_[0-9a-f]+)|unaff_[A-Za-z0-9_]+|extraout_[A-Za-z0-9_]+)")
+AUTO = re.compile(r"\b" + AUTO_NAME + r"\b")
 TYPEWORD = r"(?:const |volatile |unsigned |signed |struct |enum )*[A-Za-z_][\w:]*(?: ?\*+)?"
-CAST = re.compile(r"\((?:" + TYPEWORD + r")\)(?=\s*[\w(*&-])")
+# a statement of two words is not a declaration: `return 1;`, `goto LAB_x;`, `delete p;`, `throw e;`
+STATEMENT = r"(?!(?:return|goto|delete|throw|case|else|do|new|sizeof|co_return|co_yield|co_await)\b)"
+DECLARATION = re.compile(STATEMENT + TYPEWORD + r"\s+\*?[A-Za-z_]\w*(\s*\[\w+\])?;")
+# a cast: a type in parentheses before an operand - not a variable of Ghidra's own in parentheses
+CAST = re.compile(r"\((?!" + AUTO_NAME + r"\))(?:" + TYPEWORD + r")\)(?=\s*[\w(*&-])")
 ADDRNAME = re.compile(r"\b(FUN|DAT|PTR|LAB|SUB|switchD|caseD|code|thunk_FUN|PTR_FUN|PTR_DAT|BYTE|WORD|DWORD|"
                       r"QWORD|float|double|UNK)_([0-9a-f]{8})\b")
 STRLAB = re.compile(r"\b(s|u)_(\w*?)_([0-9a-f]{8})\b")
@@ -73,7 +79,7 @@ def normalize(text, addr_map):
         inner = sig[sig.find("(") + 1:sig.rfind(")")]
         params = {m.group(1) for m in re.finditer(r"(\w+)\s*(?:,|$)", inner.strip())} - {"void"}
         lines = lines[lines.index("{"):]
-    lines = [ln for ln in lines if not re.fullmatch(TYPEWORD + r"\s+\*?\w+(\s*\[\w+\])?;", ln)]
+    lines = [ln for ln in lines if not DECLARATION.fullmatch(ln)]
     body = "\n".join(lines)
     body = ADDRNAME.sub(lambda m: addr_map.get(int(m.group(2), 16), f"{m.group(1)}_{m.group(2)}"), body)
     body = STRLAB.sub(lambda m: f"{m.group(1)}_{m.group(2)}", body)

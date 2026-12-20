@@ -88,7 +88,7 @@ def parse_export(asm_dir, base):
                 continue
             items = items.strip()
             width = {"db": 1, "dw": 2, "dd": 4}[kind]
-            m = re.fullmatch(r"(\d+|[0-9A-Fa-f]+h) dup \(\?\)", items)
+            m = re.fullmatch(r"(\d+|[0-9A-Fa-f]+h) dup \([^()]*\)", items)  # (?) uninitialised, (0CCh) a fill
             if m:
                 n = m.group(1)
                 addr += width * (int(n[:-1], 16) if n.endswith("h") else int(n))
@@ -172,7 +172,8 @@ class Program:
         objdir = self.sol / "build" / config / "obj"
         lists = sorted(objdir.glob("*cpp_objs.txt"))
         if lists:
-            objs = [Path(x.strip()) for x in lists[0].read_text(encoding="utf-8").splitlines() if x.strip()]
+            objs = list(dict.fromkeys(Path(x.strip()) for f in lists
+                                      for x in f.read_text(encoding="utf-8").splitlines() if x.strip()))
         else:
             objs = [p for p in sorted(objdir.glob("*.obj")) if p.stem.lower() != "program"]
         if not objs:

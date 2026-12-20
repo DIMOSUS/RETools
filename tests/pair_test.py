@@ -214,6 +214,17 @@ class Decompilations(unittest.TestCase):
         self.assertEqual(a, b)
         self.assertIn("Util::Copy(v1)", a)
 
+    def test_statements_are_not_declarations(self):
+        a = self.norm("if (param_1 == 0) {\nreturn 0;\n}\ngoto LAB_00401010;\ndelete p;\nreturn 1;")
+        for kept in ("return 0;", "return 1;", "goto LAB_00401010;", "delete p;"):
+            self.assertIn(kept, a)
+        b = self.norm("if (param_1 == 0) {\nreturn 1;\n}\ngoto LAB_00401010;\ndelete p;\nreturn 0;")
+        self.assertNotEqual(decomp.classify(a, b, self.MARK), "same")
+        for var in ("iVar1", "uStack_8", "auStack_14", "uVar1_2", "pCVar3", "in_EAX", "local_res8"):
+            with self.subTest(var=var):  # a variable of Ghidra's own in parentheses is not a cast
+                self.assertIn("return (v0) - 1;", self.norm(f"return ({var}) - 1;"))
+        self.assertIn("return y;", self.norm("return (in_addr)y;"))  # a real type of that look stays a cast
+
     def test_classes(self):
         base = "iVar1 = *(int *)(param_1 + 0x10);\nif (iVar1 == 5) {\nFUN_00401000();\n}"
         cases = {"same": "iVar2 = *(int *)(param_1 + 0x10);\nif (iVar2 == 5) {\nFUN_00401000();\n}",
