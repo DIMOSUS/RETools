@@ -25,6 +25,7 @@ checkers --------/        |
 | `retools\wave\` | `rt wave` ([retools/wave/README.md](../retools/wave/README.md)) |
 | `rt_vs.py`, `rt_header03.py`, `rt_match.py`, `rt_ltcg.py`, `rt_proven.py`, `libmatch.py` | solution generator, C++03 header, matching decompilation, LTCG glue, proven-source import, static-library matching ([reconstruction.md](reconstruction.md)) |
 | `runtime\`, `rt_proxy.py`, `rt_watch.py` | code of yours inside a running program: C++ hooks and a crash log (`runtime\hook`, `runtime\crashlog`), a proxy DLL to load it (`rt proxy`), a debugger that watches from outside (`rt watch`) ([runtime.md](runtime.md)) |
+| `rt_reach.py` | `rt reach`: which of the original's code a solution's build can still run - replaced, live (and why), dead ([reconstruction.md](reconstruction.md)) |
 | `rt_bytes.py` | `rt ptrtables` (code pointer tables by shape) and `rt bytepatch` (byte patches checked against the old bytes) |
 | `rt_unpack.py` | `rt unpack`: a packed 32-bit program run to its original entry point under a debugger (`cov_collect.py`'s Debug API), dumped, its import table rebuilt from the loaded DLLs' exports, made an exe again ([runtime.md](runtime.md)) |
 | `rt_rsrc.py` | `rt rsrc`: a PE file's resources - string tables out and back in, icons and the version block as files; reading `retools\formats\rsrc.py`, writing `retools\platform\winres.py` (Windows' updater) ([formats.md](formats.md)) |

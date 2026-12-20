@@ -41,6 +41,8 @@
                                        carried over by the pairs, for rt apply after a review
     rt unpack run EXE --oep A --out DIR | iat DIR | build DIR -o OUT.exe   a packed 32-bit program run to its
                                        original entry point, dumped, its imports rebuilt, made an exe again
+    rt reach <solution> [--config Release|Unproven] [-o reach.tsv] [--why A]   which of the original's code the
+                                       build can still run: per function replaced, live (and how), dead (rt_reach.py)
     rt ptrtables [--min 2] [--funcs F] [-o F]   runs of function entries in the data sections: vtables without
                                        RTTI, callback tables, and the methods only they name (rt_bytes.py)
     rt bytepatch IN OUT TABLE [ID ...]  byte patches (id, address, old, new) onto a copy, each checked against the
@@ -1598,6 +1600,14 @@ def main(argv=None):
     s.add_argument("--add-import", action="append", help="build: dll!function imported first (a hook DLL); repeatable")
     s.add_argument("--laa", action="store_true", help="build: large address aware (4 GB under 64-bit Windows)")
     s.add_argument("--keep-dir", action="append", help="build: a data directory index kept besides the resources")
+    s = sub.add_parser("reach", help="which of the original's code can still run in a solution of rt vsproj: "
+                       "functions replaced, live (and how), dead (rt_reach.py)")
+    s.add_argument("solution", help="the solution folder (gen/asm, src/, build/<config>/obj)")
+    s.add_argument("--config", default="Release", choices=["Release", "Unproven"])
+    s.add_argument("-o", "--out", help="reach.tsv: per function its status and how it is reached")
+    s.add_argument("--why", action="append", help="the chain from a root to this address (hex); repeatable")
+    s.add_argument("--root", action="append", help="another root (hex): a callback the program gets from outside")
+    s.add_argument("--binary", help="the original (default the project's)")
     s = sub.add_parser("ptrtables", help="tables of code pointers in the binary by their shape: vtables without RTTI, "
                        "callback tables, their unnamed methods (rt_bytes.py)")
     s.add_argument("--min", type=int, default=2, help="the shortest run of function entries taken (default 2)")
@@ -1885,6 +1895,9 @@ def run(a):
     if c == "wave":  # its commands start the bridge when they need it
         from retools.wave import cli
         return cli.main(cfg, a.rest, sys.modules[__name__])
+    if c == "reach":  # files only: the solution and the project's binary
+        import rt_reach
+        return rt_reach.reach_cli(cfg, a, sys.modules[__name__])
     if c == "ptrtables":  # the bridge only for the function list when no file gives it
         import rt_bytes
         return rt_bytes.ptrtables_cli(cfg, a, sys.modules[__name__])

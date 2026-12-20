@@ -203,6 +203,18 @@ Every source of the solution compiled as the solution compiles it (its flags, `g
 an LTCG file's define line) against `gen/` as it is now: a verdict per file with its first errors. No project, no bridge, no
 proof; what a header change (honest types of the database) breaks, seen in seconds. Exit 0 every source compiles, 3 not.
 
+### How far the rewrite is: `rt reach <dir>`
+
+`rt -p <project> reach <solution> [--config Release|Unproven] [-o reach.tsv] [--why ADDR]`: which of the original's
+code the built configuration can still run. A walk over the original's code from the entry point, the exports and every
+address the configuration's C++ objects refer to (their address-named symbols, bound as the driver binds them), through
+direct calls and jumps and every absolute reference `gen/asm` knows in an instruction - into code a function pointer,
+into data a live data object whose references are followed in turn (vtables, switch tables, exception tables). A
+replaced entry stops it. Per function of `gen/functions.tsv`: **replaced**, **live** (with how it is reached first) or
+**dead** - nothing live reaches it any more: no need to rewrite it. `--why ADDR` prints the chain from a root. Code
+reached only through an address computed at run time or a pointer the database has no reference for counts as dead:
+give it with `--root ADDR`. Needs capstone; the build's objects (`build/<config>/obj`) must be there.
+
 ## Matching decompilation: `rt match <addr> <file.cpp>`
 
 Does this C++ compile, with the program's own compiler, to the function byte for byte? The verdict is the tool's: the source

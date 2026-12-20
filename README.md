@@ -79,7 +79,7 @@ import: `rt new demo2 C:\Demo\game.exe`, then `rt -p demo2 apply projects\demo\g
 | Calling conventions, indirect calls, pointer tables | `abi icalls callsig ptrtables` |
 | Undo, notes, safety | `undo note notes rebuild-check health doctor` |
 | Another build of the program | `pair match`, `pair diff`, `pair port`, `pair gaps`, `pair shifts` |
-| Rewrite a program | `header asm vsproj compile-check match libmatch wave` |
+| Rewrite a program | `header asm vsproj compile-check match libmatch wave reach` |
 | Verify a rewrite | `equiv capture/run/static/...`, `static_check.py`, `equiv_symex.py`, `decomp_diff.py`, `progress mark coverage` |
 | .NET games | `net xnb fx` |
 | Resources of an exe or DLL (strings for translation, icons, version) | `rsrc list/strings/put-strings/extract` |

@@ -81,7 +81,7 @@ rt note 0x4012a0 hypothesis "по строке 'savegame v%d'"
 | Соглашения о вызове, косвенные вызовы, таблицы указателей | `abi icalls callsig ptrtables` |
 | Откат, заметки, безопасность | `undo note notes rebuild-check health doctor` |
 | Другая сборка программы | `pair match`, `pair diff`, `pair port`, `pair gaps`, `pair shifts` |
-| Переписать программу | `header asm vsproj compile-check match libmatch wave` |
+| Переписать программу | `header asm vsproj compile-check match libmatch wave reach` |
 | Проверить переписанное | `equiv capture/run/static/...`, `static_check.py`, `equiv_symex.py`, `decomp_diff.py`, `progress mark coverage` |
 | .NET-игры | `net xnb fx` |
 | Ресурсы exe или DLL (строки для перевода, иконки, версия) | `rsrc list/strings/put-strings/extract` |
