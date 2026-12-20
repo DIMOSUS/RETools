@@ -91,9 +91,18 @@ def parse(data):
         opt = pe + 24
         magic, = struct.unpack_from("<H", data, opt)
         entry, = struct.unpack_from("<I", data, opt + 16)
-        base, salign, falign = struct.unpack_from("<III", data, opt + 28)
+        # PE32+ (x64): an 8-byte image base where PE32 has BaseOfData and its 4-byte base, 8-byte stack and heap
+        # sizes - the data directories 16 bytes further on
+        if magic == PE32_PLUS:
+            base, = struct.unpack_from("<Q", data, opt + 24)
+            ndirs_at, dirs_at = opt + 108, opt + 112
+        else:
+            base, = struct.unpack_from("<I", data, opt + 28)
+            ndirs_at, dirs_at = opt + 92, opt + 96
+        salign, falign = struct.unpack_from("<II", data, opt + 32)
         size_of_image, size_of_headers = struct.unpack_from("<II", data, opt + 56)
-        dirs = tuple(struct.unpack_from("<II", data, opt + 96 + 8 * k) for k in range(16))
+        ndirs = min(struct.unpack_from("<I", data, ndirs_at)[0], 16, max((opt + opt_size - dirs_at) // 8, 0))
+        dirs = tuple(struct.unpack_from("<II", data, dirs_at + 8 * k) if k < ndirs else (0, 0) for k in range(16))
         so = opt + opt_size
         secs = []
         for i in range(nsec):
@@ -117,22 +126,26 @@ def imports(layout, data):
         b = s.loaded(data)[rva - s.rva:]
         return b[:b.find(b"\0") if b"\0" in b else len(b)].decode("latin-1")
 
-    def dword(rva):
-        s = layout.section_at_rva(rva, 4)
-        return struct.unpack_from("<I", s.loaded(data), rva - s.rva)[0] if s else 0
+    def word(rva, fmt):
+        n = struct.calcsize(fmt)
+        s = layout.section_at_rva(rva, n)
+        return struct.unpack_from(fmt, s.loaded(data), rva - s.rva)[0] if s else 0
 
+    wide = layout.magic == PE32_PLUS  # x64: 8-byte thunks, the ordinal flag in bit 63
+    thunk, flag = ("<Q", 1 << 63) if wide else ("<I", 0x80000000)
     out = []
     rva, size = layout.directory(DIR_IMPORT)
     while rva and size:  # up to the descriptor of zeros (the directory's size is not always the table's)
-        ilt, name_rva, iat = dword(rva), dword(rva + 12), dword(rva + 16)
+        ilt, name_rva, iat = word(rva, "<I"), word(rva + 12, "<I"), word(rva + 16, "<I")
         if not name_rva:
             break
-        dll, k = cstr(name_rva), 0
+        dll, k, step = cstr(name_rva), 0, 8 if wide else 4
         while True:
-            e = dword((ilt or iat) + 4 * k)
+            e = word((ilt or iat) + step * k, thunk)
             if not e:
                 break
-            out.append((layout.image_base + iat + 4 * k, dll, f"#{e & 0xFFFF}" if e & 0x80000000 else cstr(e + 2)))
+            out.append((layout.image_base + iat + step * k, dll,
+                        f"#{e & 0xFFFF}" if e & flag else cstr((e & 0x7FFFFFFF) + 2)))
             k += 1
         rva += 20
     return out
@@ -157,15 +170,23 @@ def exports_of(read, directory):
         return struct.unpack("<I", read(at, 4))[0]
 
     def cstr(at):
-        for n in (512, 128, 32, 8, 1):  # a name near a section's end: read less
-            try:
-                b = read(at, n)
+        """the NUL-terminated name at at: read in pieces, smaller ones near the end of what read can give (a name
+        at a section's end), never cut short"""
+        b, pos = b"", at
+        while b"\0" not in b and len(b) < 1024:
+            for n in (256, 64, 16, 4, 1):
+                try:
+                    piece = read(pos, n)
+                    break
+                except ValueError:
+                    continue
+            else:
                 break
-            except ValueError:
-                continue
-        else:
-            return None
-        return b[:b.find(b"\0") if b"\0" in b else len(b)].decode("latin-1")
+            if not piece:
+                break
+            b += piece
+            pos += len(piece)
+        return b[:b.find(b"\0") if b"\0" in b else len(b)].decode("latin-1") if b else None
     base, nfunc, nname, funcs, names, ords = struct.unpack("<IIIIII", read(rva + 16, 24))
     by_index = {}
     for i in range(nname):

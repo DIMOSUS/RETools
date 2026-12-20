@@ -23,10 +23,11 @@ EXEC, DISCARD = 0x20000000, 0x02000000
 
 # ---------------------------------------------------------------- pointer tables
 def pointer_tables(data, entries, min_run=2):
-    """[(table address, [(slot address, target)])] - runs of dwords in the data sections (not code, not discardable,
-    not the resources) each of which is in entries"""
+    """[(table address, [(slot address, target)])] - runs of pointers (4 bytes, 8 in a PE32+ image) in the data
+    sections (not code, not discardable, not the resources) each of which is in entries"""
     lay = pe.parse(data)
     rsrc = lay.directory(2)[0]
+    fmt, step = ("<Q", 8) if lay.magic == pe.PE32_PLUS else ("<I", 4)
     out = []
     for s in lay.sections:
         if s.chars & (EXEC | DISCARD) or (rsrc and s.rva <= rsrc < s.rva + max(s.vsize, 1)):
@@ -34,8 +35,8 @@ def pointer_tables(data, entries, min_run=2):
         body = s.loaded(data)
         va = lay.image_base + s.rva
         run = []
-        for off in range(0, len(body) - 3, 4):
-            v = struct.unpack_from("<I", body, off)[0]
+        for off in range(0, len(body) - step + 1, step):
+            v = struct.unpack_from(fmt, body, off)[0]
             if v in entries:
                 run.append((va + off, v))
                 continue

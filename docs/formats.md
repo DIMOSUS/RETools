@@ -36,7 +36,7 @@ see [projects.md](projects.md#the-journal). Multi-line comments, including blank
 ## PE and COFF readers
 
 `retools\formats\pe.py` reads a PE image's layout once for every reader (headers, data directories, section table, base
-relocation fields), `coff.py` COFF objects, `archive.py` COFF archives (`.lib`). Each consumer keeps its own view (the
+relocation fields; PE32 and PE32+), `coff.py` COFF objects, `archive.py` COFF archives (`.lib`). Each consumer keeps its own view (the
 file's bytes, the loader's, the IAT bound to the emulator's stubs). `pe.imports()` lists the import directory by IAT
 slot.
 
@@ -74,4 +74,6 @@ translation when it is an ANSI one, else the ANSI code page of the resources' la
   A solution made by an earlier `rt vsproj` gets new configurations on the next run.
 - **MGFX** is read and written in version 8 (MonoGame 3.6); see [dotnet.md](dotnet.md).
 - **Platform**: Windows only. 32-bit x86 is the supported target of the rewrite and verification tools; reading, naming and
-  coverage work on x64 programs too.
+  coverage work on x64 programs too, and so do `rt rsrc`, `rt bytepatch`, `rt ptrtables` (8-byte pointers) and `rt watch`.
+  x86 only: `rt header`/`asm`/`vsproj`/`match`, the equivalence checkers, `rt abi`, `msvc_rtti.py`, `libmatch`, `rt pair`,
+  `rt reach`, `rt unpack`, `runtime/` and `rt proxy`.

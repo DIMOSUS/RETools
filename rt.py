@@ -43,8 +43,8 @@
                                        original entry point, dumped, its imports rebuilt, made an exe again
     rt reach <solution> [--config Release|Unproven] [-o reach.tsv] [--why A]   which of the original's code the
                                        build can still run: per function replaced, live (and how), dead (rt_reach.py)
-    rt ptrtables [--min 2] [--funcs F] [-o F]   runs of function entries in the data sections: vtables without
-                                       RTTI, callback tables, and the methods only they name (rt_bytes.py)
+    rt ptrtables [--min 2] [--funcs F] [-o F]   runs of function entries in the data sections (4-byte pointers, 8 in
+                                       x64): vtables without RTTI, callback tables, their unnamed methods (rt_bytes.py)
     rt bytepatch IN OUT TABLE [ID ...]  byte patches (id, address, old, new) onto a copy, each checked against the
                                        old bytes first; one that does not find them refuses the run
     rt proxy DLL --payload hook.dll [--exe game.exe] --out DIR [--build]   a proxy for a system DLL the program
