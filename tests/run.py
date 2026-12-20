@@ -62,6 +62,7 @@ SUITES = [
     Suite("imports", "imports_test.py", ("core",)),
     Suite("formats", "formats_test.py", ("core",)),
     Suite("rsrc", "rsrc_test.py", ("core",)),
+    Suite("unpack", "unpack_test.py", ("debugger",), ("windows",)),
     Suite("renderdoc", "rd_test.py", ("core",)),
     Suite("link", "link_test.py", ("core",)),
     Suite("abi", "abi_test.py", ("core",)),

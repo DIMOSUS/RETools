@@ -138,6 +138,48 @@ def imports(layout, data):
     return out
 
 
+DIR_EXPORT = 0
+
+
+def exports(layout, data):
+    """[(ordinal, name or None, RVA or None, forwarder or None)] of a file's export directory: an export forwarded
+    to another DLL ("NTDLL.RtlAllocateHeap", "api-ms-win-...-l1-1-0.Func") has its forwarder string, not an RVA"""
+    return exports_of(lambda at, n: layout.read_loaded(data, at, n), layout.directory(DIR_EXPORT))
+
+
+def exports_of(read, directory):
+    """exports(...) through read(rva, n) - of a file, or of an image as it lies in a process's memory (by RVA)"""
+    rva, size = directory
+    if not rva or not size:
+        return []
+
+    def dword(at):
+        return struct.unpack("<I", read(at, 4))[0]
+
+    def cstr(at):
+        for n in (512, 128, 32, 8, 1):  # a name near a section's end: read less
+            try:
+                b = read(at, n)
+                break
+            except ValueError:
+                continue
+        else:
+            return None
+        return b[:b.find(b"\0") if b"\0" in b else len(b)].decode("latin-1")
+    base, nfunc, nname, funcs, names, ords = struct.unpack("<IIIIII", read(rva + 16, 24))
+    by_index = {}
+    for i in range(nname):
+        by_index.setdefault(struct.unpack("<H", read(ords + 2 * i, 2))[0], cstr(dword(names + 4 * i)))
+    out = []
+    for i in range(nfunc):
+        f = dword(funcs + 4 * i)
+        if not f:
+            continue
+        fwd = cstr(f) if rva <= f < rva + size else None
+        out.append((base + i, by_index.get(i), None if fwd else f, fwd))
+    return out
+
+
 def base_relocation_fields(layout, data):
     """the VAs of the fields the base relocations fix (HIGHLOW only; ABSOLUTE entries pad); another type: ValueError"""
     rva, size = layout.directory(DIR_BASERELOC)

@@ -39,6 +39,8 @@
     rt pair diff <source> --source-export D --export D   the pairs classed by their decompilations (RtExportDecomp)
     rt pair port <source> [--strict]   <source>'s journals (names, plates, signatures, call sites, data, types)
                                        carried over by the pairs, for rt apply after a review
+    rt unpack run EXE --oep A --out DIR | iat DIR | build DIR -o OUT.exe   a packed 32-bit program run to its
+                                       original entry point, dumped, its imports rebuilt, made an exe again
     rt rsrc list|strings|put-strings|extract [FILE] ...   a PE file's resources (default the project's binary):
                                        the string tables out to a TSV and back in, icons and version as files
     rt pair gaps <source>              candidates for the unpaired functions by the object files' order
@@ -1571,6 +1573,22 @@ def main(argv=None):
     s.add_argument("--json", action="store_true", help="every verdict as a JSON line")
     s = sub.add_parser("wave", add_help=False, help="rebuilding functions as C++ by waves of agents: packets, checks, "
                        "admission (retools/wave; rt wave -h)")
+    s = sub.add_parser("unpack", help="a packed 32-bit program unpacked by running it to its original entry point: "
+                       "dump, import table, exe (rt_unpack.py)")
+    s.add_argument("action", choices=["run", "iat", "build"])
+    s.add_argument("target", help="run: the exe; iat, build: the folder of run")
+    s.add_argument("--oep", help="run: the original entry point (hex)")
+    s.add_argument("-o", "--out", help="run: the folder for dump.bin and state.json; build: the new exe")
+    s.add_argument("--args", help="run: the program's command line after its name")
+    s.add_argument("--cwd", help="run: its working folder (default the exe's)")
+    s.add_argument("--seconds", type=float, default=60.0, help="run: give up after (default 60)")
+    s.add_argument("--wait-bytes", help="run: arm the breakpoint only once these bytes (hex) are at the OEP")
+    s.add_argument("--range", help="iat: the IAT as START-END (hex) instead of the largest run of import pointers")
+    s.add_argument("--slot", action="append", help="build: SLOT=function (or =#ordinal) for a slot iat left "
+                   "unresolved; repeatable")
+    s.add_argument("--add-import", action="append", help="build: dll!function imported first (a hook DLL); repeatable")
+    s.add_argument("--laa", action="store_true", help="build: large address aware (4 GB under 64-bit Windows)")
+    s.add_argument("--keep-dir", action="append", help="build: a data directory index kept besides the resources")
     s = sub.add_parser("rsrc", help="a PE file's resources: list, string tables out and back in, icons and the "
                        "version block as files (rt_rsrc.py)")
     s.add_argument("action", choices=["list", "strings", "put-strings", "extract"])
@@ -1799,6 +1817,9 @@ def run(a):
                   f"{cfg['program']}  [{cfg['ghidra_dir']}]")
         return 0
 
+    if c == "unpack":  # files and a process: no project, no bridge
+        import rt_unpack
+        return rt_unpack.unpack_cli(a, sys.modules[__name__])
     if c == "rsrc":  # a file: the project only for its binary when none is given; no bridge
         import rt_rsrc
         return rt_rsrc.rsrc_cli(a, sys.modules[__name__],
