@@ -41,6 +41,11 @@
                                        carried over by the pairs, for rt apply after a review
     rt unpack run EXE --oep A --out DIR | iat DIR | build DIR -o OUT.exe   a packed 32-bit program run to its
                                        original entry point, dumped, its imports rebuilt, made an exe again
+    rt proxy DLL --payload hook.dll [--exe game.exe] --out DIR [--build]   a proxy for a system DLL the program
+                                       loads from its folder: exports passed on, your DLL loaded (runtime/: hooks,
+                                       a crash log to build into it)
+    rt watch --launch CMD | --name EXE | --pid N [--log F]   exceptions, debug output and the exit code, as a
+                                       debugger from outside
     rt rsrc list|strings|put-strings|extract [FILE] ...   a PE file's resources (default the project's binary):
                                        the string tables out to a TSV and back in, icons and version as files
     rt pair gaps <source>              candidates for the unpaired functions by the object files' order
@@ -1589,6 +1594,25 @@ def main(argv=None):
     s.add_argument("--add-import", action="append", help="build: dll!function imported first (a hook DLL); repeatable")
     s.add_argument("--laa", action="store_true", help="build: large address aware (4 GB under 64-bit Windows)")
     s.add_argument("--keep-dir", action="append", help="build: a data directory index kept besides the resources")
+    s = sub.add_parser("proxy", help="a proxy DLL for a system DLL a 32-bit program loads from its folder: exports "
+                       "passed on, your DLL loaded into it (rt_proxy.py; runtime/ has the hook and crash-log sources)")
+    s.add_argument("dll", help="the system DLL to stand in for (version.dll, winmm.dll, dinput8.dll, ...)")
+    s.add_argument("--payload", help="your DLL, loaded from the proxy's folder")
+    s.add_argument("--exe", help="load the payload only into this program (its file name)")
+    s.add_argument("--out", help="the folder for the .cpp, .def (and .dll)")
+    s.add_argument("--build", action="store_true", help="compile it with the current Visual Studio (x86)")
+    s.add_argument("--force", action="store_true", help="write one for a KnownDLL anyway")
+    s = sub.add_parser("watch", help="a program watched from outside as a debugger: exceptions, debug output, exit "
+                       "code (rt_watch.py)")
+    s.add_argument("--launch", help="a command line to start under the debugger")
+    s.add_argument("--cwd", help="--launch: its working folder")
+    s.add_argument("--name", help="attach to the program of this file name once it runs")
+    s.add_argument("--pid", type=int, help="attach to this process")
+    s.add_argument("--wait", type=float, default=120.0, help="--name: wait for it this long (default 120 s)")
+    s.add_argument("--delay", type=float, default=0.0, help="--name: attach this long after it is seen")
+    s.add_argument("--seconds", type=float, help="detach after (the program runs on)")
+    s.add_argument("--log", help="also append the lines to this file")
+    s.add_argument("--modules", action="store_true", help="also the DLLs loaded and unloaded")
     s = sub.add_parser("rsrc", help="a PE file's resources: list, string tables out and back in, icons and the "
                        "version block as files (rt_rsrc.py)")
     s.add_argument("action", choices=["list", "strings", "put-strings", "extract"])
@@ -1817,6 +1841,12 @@ def run(a):
                   f"{cfg['program']}  [{cfg['ghidra_dir']}]")
         return 0
 
+    if c == "proxy":  # files only
+        import rt_proxy
+        return rt_proxy.proxy_cli(a, sys.modules[__name__])
+    if c == "watch":  # a process only
+        import rt_watch
+        return rt_watch.watch_cli(a, sys.modules[__name__])
     if c == "unpack":  # files and a process: no project, no bridge
         import rt_unpack
         return rt_unpack.unpack_cli(a, sys.modules[__name__])

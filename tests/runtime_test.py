@@ -1,0 +1,159 @@
+"""runtime/ (rt_hook, rt_crashlog), rt proxy and rt watch on programs built here with the current Visual Studio (x86):
+- a host that hooks itself: a function wrapped through a trampoline (its original still called), another detoured, a
+  signature that differs refused, an import redirected by its IAT slot; the crash log takes an access violation
+  (handled) and the exit() it ends with, with who called it;
+- a version.dll proxy: the host imports version.dll, finds the proxy next to it, gets the system's answer through it
+  and the payload loaded - only into the program named;
+- rt watch on the host: its debug output, the access violation (first chance), its exit code.
+
+    .venv\\Scripts\\python.exe tests\\runtime_test.py
+"""
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path[:0] = [str(HERE), str(ROOT)]
+import rt  # noqa: E402
+import rt_proxy  # noqa: E402
+
+HOST = r"""
+#include <windows.h>
+#include <cstdio>
+#include <cstdlib>
+#include "rt_hook.hpp"
+#include "rt_crashlog.hpp"
+
+extern "C" __declspec(naked) int __cdecl Target(int a) {
+  __asm { push ebp
+          mov ebp, esp
+          mov eax, [ebp + 8]
+          add eax, 1
+          pop ebp
+          ret }
+}
+extern "C" __declspec(noinline) int __cdecl Other(int a) { return a * 3 + (int)GetCurrentProcessId() * 0; }
+
+using Fn = int(__cdecl*)(int);
+Fn g_orig;
+int __cdecl Ours(int a) { return g_orig(a) * 10; }
+int __cdecl Replacement(int) { return 99; }
+DWORD WINAPI FakeTicks() { return 12345; }
+
+int main(int argc, char** argv) {
+  rtcrash::Install(argc > 1 ? (wchar_t*)nullptr : nullptr);
+  bool hooked = rthook::Hook((rthook::addr_t)&Target, {0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08}, &Ours, g_orig);
+  printf("hook %d target(4)=%d\n", hooked, Target(4));
+  printf("wrong signature refused %d\n", rthook::Match((rthook::addr_t)&Other, {0x90, 0x90, 0x90}) ? 0 : 1);
+  printf("detour %d other(4)=%d\n", rthook::Detour((rthook::addr_t)&Other, &Replacement), Other(4));
+  decltype(&FakeTicks) real = nullptr;
+  printf("import %d ticks=%lu\n", rthook::HookImport("kernel32.dll", "GetTickCount", &FakeTicks, real),
+         GetTickCount());
+  DWORD size = GetFileVersionInfoSizeW(L"C:\\Windows\\System32\\kernel32.dll", nullptr);
+  printf("version info %lu\n", size);
+  OutputDebugStringA("hello from the host");
+  __try {
+    *(volatile int*)16 = 1;
+  } __except (EXCEPTION_EXECUTE_HANDLER) {
+    printf("access violation handled\n");
+  }
+  fflush(stdout);
+  exit(3);
+}
+"""
+
+PAYLOAD = r"""
+#include <windows.h>
+BOOL WINAPI DllMain(HINSTANCE dll, DWORD reason, LPVOID) {
+  if (reason == DLL_PROCESS_ATTACH) {
+    wchar_t path[MAX_PATH];
+    GetModuleFileNameW(dll, path, MAX_PATH);
+    lstrcpyW(wcsrchr(path, L'\\') + 1, L"payload_loaded.txt");
+    HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+  }
+  return TRUE;
+}
+"""
+
+
+def have_msvc():
+    try:
+        from retools.platform import msvc
+        msvc.vcvars_env(msvc.vcvars_bat())
+        return True
+    except Exception:
+        return False
+
+
+def cl(work, args, crt="/MT"):
+    from retools.platform import msvc
+    tc = msvc.vcvars_env(msvc.vcvars_bat())
+    r = subprocess.run([tc["cl"], "/nologo", "/O1", crt, "/EHa", *args], cwd=work, env=tc["env"],
+                       capture_output=True, text=True, errors="replace")
+    if r.returncode:
+        raise AssertionError(r.stdout + r.stderr)
+
+
+@unittest.skipUnless(sys.platform == "win32" and have_msvc(), "Visual Studio with the C++ tools")
+class Runtime(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        w = cls.tmp
+        (w / "host.cpp").write_text(HOST, encoding="utf-8")
+        (w / "payload.cpp").write_text(PAYLOAD, encoding="utf-8")
+        hook, crash = ROOT / "runtime" / "hook", ROOT / "runtime" / "crashlog"
+        cl(w, [f"/I{hook}", f"/I{crash}", "host.cpp", str(hook / "rt_hook.cpp"), str(crash / "rt_crashlog.cpp"),
+               "/Fe:host.exe", "/link", "/MACHINE:X86", "version.lib", "/DYNAMICBASE:NO"],
+           crt="/MD")  # the CRT from a DLL, as a game's msvcrt.dll: its exit() is an import the crash log can take
+        cl(w, ["/LD", "payload.cpp", "/Fe:payload.dll", "/link", "/MACHINE:X86"])
+        cpp, dfile = rt_proxy.generate("version.dll", "payload.dll", "host.exe")
+        (w / "version_proxy.cpp").write_text(cpp, encoding="utf-8")
+        (w / "version.def").write_text(dfile, encoding="utf-8")
+        rt_proxy.build(w, "version")
+
+    def run_host(self, name="host.exe"):
+        (self.tmp / "payload_loaded.txt").unlink(missing_ok=True)
+        return subprocess.run([str(self.tmp / name)], cwd=self.tmp, capture_output=True, text=True)
+
+    def test_hooks_crash_log_and_proxy(self):
+        r = self.run_host()
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        out = r.stdout
+        self.assertIn("hook 1 target(4)=50", out)  # (4 + 1) * 10: ours around the original
+        self.assertIn("wrong signature refused 1", out)
+        self.assertIn("detour 1 other(4)=99", out)
+        self.assertIn("import 1 ticks=12345", out)
+        self.assertNotIn("version info 0", out)  # the system's answer, through the proxy
+        self.assertTrue((self.tmp / "payload_loaded.txt").exists())
+        log = (self.tmp / "host.exe.crashlog.txt").read_text(encoding="utf-8", errors="replace")
+        self.assertRegex(log, r"EXCEPTION c0000005 at \w+ \(host\.exe\+\w+\) \(writing 00000010\)")
+        self.assertIn("exit(3) called", log)
+        self.assertRegex(log, r"exit\(3\) called.*host\.exe\+")  # who called it
+
+    def test_payload_only_into_the_program_named(self):
+        (self.tmp / "other.exe").write_bytes((self.tmp / "host.exe").read_bytes())
+        r = self.run_host("other.exe")
+        self.assertEqual(r.returncode, 3)
+        self.assertNotIn("version info 0", r.stdout)  # the proxy still passes the calls on
+        self.assertFalse((self.tmp / "payload_loaded.txt").exists())
+
+    def test_watch(self):
+        log = self.tmp / "watch.log"
+        code = rt.main(["watch", "--launch", f'"{self.tmp / "host.exe"}"', "--cwd", str(self.tmp), "--log", str(log),
+                        "--seconds", "30"])
+        self.assertEqual(code, 4)  # the program's exit code was not 0
+        text = log.read_text(encoding="utf-8")
+        self.assertIn("debug output", text)
+        self.assertIn("hello from the host", text)
+        self.assertRegex(text, r"exception 0xc0000005 access violation at 0x\w+ \(host\.exe\+0x\w+\), writing "
+                               r"0x00000010, thread \d+, first chance")
+        self.assertIn("exited with code 3", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

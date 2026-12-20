@@ -40,3 +40,41 @@ dump was made on.
 Limits: 32-bit programs (WOW64). A packer that checks for a debugger, clears the debug registers or checksums its stub
 (the `int3` on its entry point) needs another way. A program whose own DLLs check for a debugger may hang or crash
 before its entry point when the rebuilt exe is run under one - outside a debugger it runs.
+
+## Your code inside the program: `runtime/`, `rt proxy`
+
+`runtime\` holds C++ sources for a DLL of yours that runs inside a 32-bit program (build them into it with the
+program's patches):
+
+- `runtime\hook\rt_hook.hpp` - patches that check the original bytes first: `Match`, `Write`, `Jmp`/`Call`, `Detour`
+  (a function replaced), `Hook` (a function wrapped, its original kept callable through a trampoline: give its first
+  whole instructions, at least 5 bytes, nothing position-dependent), `HookImport` (an imported function redirected by
+  its IAT slot - found by value in every IAT the import directory names, so a packer's tables do not matter;
+  `FindImportSlotIn` takes a range, for a packed program whose stub fills an IAT no directory names - `rt unpack iat`
+  finds it). `SetPatchGuard` lets a tool that put bytes of its own into the code (int3s) put them back first.
+- `runtime\crashlog\rt_crashlog.hpp` - `rtcrash::Install()`: a vectored handler logs the first serious exceptions (code,
+  module+offset, what an access violation touched, registers, the return addresses on the stack) to
+  `<exe>.crashlog.txt`, and `exit`/`_exit`/`abort` of the program's CRT DLL and `TerminateProcess` log who called them.
+
+How the DLL gets in without changing the program: `rt proxy` writes a proxy for a system DLL the program loads by name
+from its folder - every export passed on to the system's DLL (names and ordinals as it has them), your DLL loaded from
+the proxy's folder, only into the program named:
+
+```
+rt proxy winmm.dll --payload mymod.dll --exe game.exe --out C:\work\proxy --build
+```
+
+A KnownDLL (kernel32, user32, ...) is refused: Windows loads those from the system folder whatever lies next to the
+program. Or, for an exe you rebuild anyway, `rt unpack build --add-import mymod.dll!Init`.
+
+## Watching from outside: `rt watch`
+
+```
+rt watch --launch "C:\Game\game.exe -window" --log watch.log
+rt watch --name game.exe --delay 8          attach once it runs (after its own start checks)
+```
+
+A debugger that only looks: every exception (first or second chance, module+offset, what an access violation
+touched), debug output strings, the DLLs loaded (`--modules`) and the exit code. It sees deaths a log inside the program
+cannot: fail-fast, heap corruption, stack overflow, a crash in the program's own crash handler. Ctrl+C or `--seconds`
+detaches and the program runs on; exit 4 when its exit code was not 0.
